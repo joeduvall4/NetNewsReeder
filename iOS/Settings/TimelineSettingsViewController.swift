@@ -44,9 +44,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case feedIcons
 		case feedIconSize
 		case thumbnails
-		case rows
-		case numberOfLines
-		case fadeReadArticles
+		case textSize
 		case feedNameAndDateAboveTitle
 	}
 
@@ -111,7 +109,8 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 
-		configureCollectionView()
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineTextSizeDidChange(_:)), name: .timelineTextSizeDidChange, object: nil)
+        configureCollectionView()
 	}
 
 	private func configureCollectionView() {
@@ -214,6 +213,10 @@ final class TimelineSettingsViewController: UICollectionViewController {
 	}
 
 	// MARK: Notifications
+
+    @objc func handleTimelineTextSizeDidChange(_ notification: Notification) {
+        reloadLayoutRowsAndPreviews()
+    }
 
 	@objc func handleTimelineFeedIconsDisplayDidChange(_ notification: Notification) {
 		reloadLayoutRowsAndPreviews()
@@ -353,25 +356,16 @@ private extension TimelineSettingsViewController {
 			let title = NSLocalizedString("Thumbnails", comment: "Thumbnails")
 			content.text = title
 			configurePopUpButton(cell, title: title, value: AppDefaults.timelineThumbnailsDisplay.description, menu: timelineThumbnailsDisplayMenu())
-		case .rows:
-			let title = NSLocalizedString("Rows", comment: "Rows")
-			content.text = title
-			configurePopUpButton(cell, title: title, value: AppDefaults.timelineShowFullTitles ? fullTitleTitle : titleAndPreviewTitle, menu: timelineRowsMenu())
-		case .numberOfLines:
-			let title = NSLocalizedString("Lines", comment: "Lines")
-			content.text = title
-			// The number of lines applies only to the title and preview.
-			let isEnabled = !AppDefaults.timelineShowFullTitles
-			if !isEnabled {
-				content.textProperties.color = .secondaryLabel
-			}
-			configurePopUpButton(cell, title: title, value: AppDefaults.timelineNumberOfLines.formatted(), menu: timelineNumberOfLinesMenu(), isEnabled: isEnabled)
-		case .fadeReadArticles:
-			content.text = NSLocalizedString("Fade Read Articles", comment: "Timeline Layout: switch that fades read articles in the timeline")
-			configureSwitch(cell, isOn: AppDefaults.timelineFadeReadArticles) { isOn in
-				AppDefaults.timelineFadeReadArticles = isOn
-			}
-		case .feedNameAndDateAboveTitle:
+        case .textSize:
+            let title = NSLocalizedString("Text Size", comment: "Timeline text size")
+            content.text = title
+            let actions = TimelineTextSize.allCases.map { size in
+                UIAction(title: "\(9 + size.rawValue * 2) pt", state: size == AppDefaults.timelineTextSize ? .on : .off) { _ in
+                    AppDefaults.timelineTextSize = size
+                }
+            }
+            configurePopUpButton(cell, title: title, value: "\(9 + AppDefaults.timelineTextSize.rawValue * 2) pt", menu: UIMenu(options: .singleSelection, children: actions))
+        case .feedNameAndDateAboveTitle:
 			content.text = NSLocalizedString("Feed Name and Date Above Title", comment: "Timeline Layout: switch that shows the feed name and date above the title in the timeline")
 			configureSwitch(cell, isOn: AppDefaults.timelineFeedNameAndDateAboveTitle) { isOn in
 				AppDefaults.timelineFeedNameAndDateAboveTitle = isOn

@@ -29,7 +29,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	/// The article whose row was just swiped to change its status.
 	private var swipedArticleID: String?
 	private lazy var feedTapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(showFeedInspector(_:)))
-	private lazy var filterButton = UIBarButtonItem(image: Assets.Images.filter, style: .plain, target: self, action: #selector(toggleFilter(_:)))
+	private lazy var filterButton = UIBarButtonItem(image: Assets.Images.filter, style: .plain, target: nil, action: nil)
 	private lazy var nextUnreadButton = UIBarButtonItem(image: Assets.Images.nextUnread, style: .plain, target: self, action: #selector(nextUnread(_:)))
 	private let refreshProgressView = RefreshProgressView(frame: .zero)
 	private lazy var refreshBarItem = UIBarButtonItem(customView: refreshProgressView)
@@ -234,7 +234,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		Self.logger.debug("MainTimelineViewController: viewWillAppear")
 
 		super.viewWillAppear(animated)
-		self.navigationController?.isToolbarHidden = false
+		self.navigationController?.isToolbarHidden = true
 
 		// If the nav bar is hidden, fade it in to avoid it showing stuff as it is getting laid out
 		if navigationController?.navigationBar.isHidden ?? false {
@@ -392,9 +392,8 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	}
 
 	func showSearchAll() {
-		navigationItem.searchController?.isActive = true
-		navigationItem.searchController?.searchBar.selectedScopeButtonIndex = 1
-		navigationItem.searchController?.searchBar.becomeFirstResponder()
+		searchController.searchBar.selectedScopeButtonIndex = 1
+        showTimelineSearch()
 	}
 
 	func focus() {
@@ -764,6 +763,7 @@ private extension MainTimelineViewController {
 	}
 
 	func addNotificationObservers() {
+        NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange(_:)), name: .timelineTextSizeDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleFeedIconImageDidChange(_:)), name: .feedIconImageDidChange, object: nil)
@@ -799,12 +799,14 @@ private extension MainTimelineViewController {
 		searchController.searchBar.barTintColor = .clear
 		searchController.searchBar.scopeBarBackgroundImage = UIImage()
 		searchController.searchBar.autocapitalizationType = .none
-		navigationItem.searchController = searchController
+		if #available(iOS 26, *) {
+            navigationItem.searchBarPlacementAllowsExternalIntegration = false
+        }
 
 		if traitCollection.userInterfaceIdiom == .pad {
 			searchController.searchBar.selectedScopeButtonIndex = 1
 			if #available(iOS 26, *) {
-				navigationItem.searchBarPlacementAllowsExternalIntegration = true
+				navigationItem.searchBarPlacementAllowsExternalIntegration = false
 			}
 		}
 	}
@@ -1015,38 +1017,14 @@ private extension MainTimelineViewController {
 	}
 
 	func configureToolbar() {
-		if traitCollection.userInterfaceIdiom == .phone {
-			if #available(iOS 26, *) {
-				if let markAllAsRead = toolbarItems?.first {
-					toolbarItems = [
-						markAllAsRead,
-						.flexibleSpace(),
-						navigationItem.searchBarPlacementBarButtonItem,
-						.flexibleSpace(),
-						nextUnreadButton
-					]
-				}
-			} else {
-				// Remove storyboard placeholder flex spaces so rebuildToolbarItems starts clean.
-				if let markAllAsRead = toolbarItems?.first {
-					toolbarItems = [markAllAsRead]
-				}
-			}
-		}
-		updateToolbarProgressView()
-	}
+        setToolbarItems([], animated: false)
+        markAllAsReadButton = nil
+        navigationController?.isToolbarHidden = true
+    }
 
-	func resetUI(resetScroll: Bool) {
-		let shouldShowFilterButton = coordinator?.shouldShowFilterButton() ?? false
-		navigationItem.rightBarButtonItem = shouldShowFilterButton ? filterButton : nil
-
-		if isReadArticlesFiltered {
-			filterButton.tintColor = Assets.Colors.primaryAccent
-			filterButton.accLabelText = NSLocalizedString("Selected - Filter Read Articles", comment: "Selected - Filter Read Articles")
-		} else {
-			filterButton.tintColor = .label
-			filterButton.accLabelText = NSLocalizedString("Filter Read Articles", comment: "Filter Read Articles")
-		}
+    func resetUI(resetScroll: Bool) {
+		navigationItem.rightBarButtonItem = filterButton
+        updateFilterMenu()
 
 		collectionView?.selectItem(at: nil, animated: false, scrollPosition: .top)
 
@@ -1063,34 +1041,33 @@ private extension MainTimelineViewController {
 	}
 
 	func updateToolbar() {
-		markAllAsReadButton?.isEnabled = isTimelineUnreadAvailable
-		nextUnreadButton.isEnabled = coordinator?.isNextUnreadAvailable ?? false
-		if #unavailable(iOS 26) {
-			rebuildToolbarItems()
-		}
-	}
+        updateFilterMenu()
+    }
 
-	/// Rebuilds toolbar items from scratch based on current state.
-	private func rebuildToolbarItems() {
-		guard let markAllAsReadButton else {
-			return
-		}
+    private func rebuildToolbarItems() {
+        setToolbarItems([], animated: false)
+    }
 
-		var items = [UIBarButtonItem]()
-		items.append(markAllAsReadButton)
+    private func updateFilterMenu() {
+        let search = UIAction(title: NSLocalizedString("Search Articles", comment: "Search Articles"), image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
+            self?.showTimelineSearch()
+        }
+        let unread = UIAction(title: NSLocalizedString("Show Only Unread", comment: "Timeline filter"), image: Assets.Images.filter, attributes: (coordinator?.shouldShowFilterButton() ?? false) ? [] : .disabled, state: isReadArticlesFiltered ? .on : .off) { [weak self] _ in
+            self?.coordinator?.toggleReadArticlesFilter()
+            self?.updateFilterMenu()
+        }
+        filterButton.menu = UIMenu(children: [search, unread])
+        filterButton.accLabelText = NSLocalizedString("Search and Filter Articles", comment: "Timeline menu")
+        filterButton.tintColor = isReadArticlesFiltered ? Assets.Colors.primaryAccent : .label
+    }
 
-		if isToolbarProgressViewShowing {
-			items.append(.flexibleSpace())
-			items.append(refreshBarItem)
-		}
+    private func showTimelineSearch() {
+        navigationItem.searchController = searchController
+        searchController.isActive = true
+        searchController.searchBar.becomeFirstResponder()
+    }
 
-		items.append(.flexibleSpace())
-		items.append(nextUnreadButton)
-
-		setToolbarItems(items, animated: false)
-	}
-
-	func applyChanges(animated: Bool, completion: (() -> Void)? = nil) {
+    func applyChanges(animated: Bool, completion: (() -> Void)? = nil) {
 		Self.logger.debug("MainTimelineViewController: applyChanges")
 		guard let dataSource else {
 			return
@@ -1266,7 +1243,8 @@ private extension MainTimelineViewController {
 
 	@objc func contentSizeCategoryDidChange(_ note: Notification) {
 		Self.logger.debug("MainTimelineViewController: contentSizeCategoryDidChange")
-		reloadVisibleCells()
+        emptyTextSizerCaches()
+        reloadAllCells()
 	}
 
 	@objc func displayNameDidChange(_ note: Notification) {
@@ -1301,7 +1279,11 @@ extension MainTimelineViewController: UISearchControllerDelegate {
 		searchController.searchBar.showsScopeBar = true
 	}
 
-	func willDismissSearchController(_ searchController: UISearchController) {
+	func didDismissSearchController(_ searchController: UISearchController) {
+        navigationItem.searchController = nil
+    }
+
+    func willDismissSearchController(_ searchController: UISearchController) {
 		searchController.searchBar.showsScopeBar = false
 		// Async to avoid iOS 26 UINavigationBar crashes during the search-bar dismissal
 		// transition — endSearching() mutates the timeline and the navigation stack.

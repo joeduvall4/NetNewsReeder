@@ -14,7 +14,6 @@ import Images
 final class MainTimelineCell: UICollectionViewListCell {
 
 	static let reuseIdentifier = "MainTimelineCell"
-	private static let readArticleAlpha: CGFloat = 0.6
 
 	var isPreview = false
 
@@ -79,8 +78,10 @@ final class MainTimelineCell: UICollectionViewListCell {
 		feedNameView.setFrameIfNotEqual(layout.feedNameRect)
 		dateView.setFrameIfNotEqual(layout.dateRect)
 		iconView.setFrameIfNotEqual(layout.iconImageRect)
-		// Sized to the image, so the corner radius rounds the image itself. All of the rect until the image arrives.
-		thumbnailView.setFrameIfNotEqual(layout.thumbnailRect.aspectFitRect(for: thumbnailView.image?.size ?? .zero))
+		// Small previews are square crops; large previews retain their original aspect ratio.
+        let isSmallThumbnail = cellData.thumbnailsDisplay == .small
+        thumbnailView.contentMode = isSmallThumbnail ? .scaleAspectFill : .scaleAspectFit
+        thumbnailView.setFrameIfNotEqual(isSmallThumbnail ? layout.thumbnailRect : layout.thumbnailRect.aspectFitRect(for: thumbnailView.image?.size ?? .zero))
 		indicatorView.setFrameIfNotEqual(cellData.starred ? layout.starRect : layout.unreadIndicatorRect)
 		if separatorLeadingConstraint.constant != layout.separatorRect.minX {
 			separatorLeadingConstraint.constant = layout.separatorRect.minX
@@ -100,17 +101,12 @@ final class MainTimelineCell: UICollectionViewListCell {
 			backgroundConfig.cornerRadius = 0
 			backgroundConfig.backgroundInsets = .zero
 			backgroundConfig.edgesAddingLayoutMarginsToBackgroundInsets = []
-		} else if #available(iOS 26, *) {
-			backgroundConfig.cornerRadius = 20
-			backgroundConfig.edgesAddingLayoutMarginsToBackgroundInsets = [.leading, .trailing]
-			if UIDevice.current.userInterfaceIdiom == .pad {
-				backgroundConfig.backgroundInsets = NSDirectionalEdgeInsets(top: 0, leading: -8, bottom: 0, trailing: -8)
-			} else {
-				backgroundConfig.backgroundInsets = NSDirectionalEdgeInsets(top: 0, leading: -12, bottom: 0, trailing: -12)
-			}
-		} else {
-			backgroundConfig.cornerRadius = 0
-		}
+        } else {
+            // Keep the compact row's icon and text inside a gently rounded highlight.
+            backgroundConfig.cornerRadius = 8
+            backgroundConfig.edgesAddingLayoutMarginsToBackgroundInsets = []
+            backgroundConfig.backgroundInsets = NSDirectionalEdgeInsets(top: 2, leading: 3, bottom: 2, trailing: 3)
+        }
 
 		let showsAccentSelection = isActiveSelection(state)
 
@@ -133,7 +129,7 @@ final class MainTimelineCell: UICollectionViewListCell {
 		// Text goes white only on the accent background. On gray, labels keep their normal colors.
 		updateColors(active: showsAccentSelection)
 		updateIndicatorView(active: showsAccentSelection)
-		updateFading(isSelected: state.isSelected)
+		contentView.alpha = 1
 	}
 }
 
@@ -202,7 +198,9 @@ private extension MainTimelineCell {
 	}
 
 	func updateSubviews() {
-		titleView.font = MainTimelineDefaultCellLayout.titleFont
+		titleView.numberOfLines = MainTimelineCellData.fullTitleMaximumNumberOfLines
+        summaryView.numberOfLines = cellData.title.isEmpty ? 3 : 1
+        titleView.font = MainTimelineDefaultCellLayout.titleFont
 		titleView.attributedText = cellData.attributedTitle.applyingBaseFont(MainTimelineDefaultCellLayout.titleFont)
 
 		summaryView.font = MainTimelineDefaultCellLayout.summaryFont
@@ -243,7 +241,7 @@ private extension MainTimelineCell {
 		let active = isActiveSelection(configurationState)
 		updateColors(active: active)
 		updateIndicatorView(active: active)
-		updateFading(isSelected: configurationState.isSelected)
+		contentView.alpha = 1
 		updateAccessibilityLabel()
 		setNeedsLayout()
 	}
@@ -254,8 +252,8 @@ private extension MainTimelineCell {
 	}
 
 	func updateColors(active: Bool) {
-		titleView.textColor = active ? .white : .label
-		summaryView.textColor = active ? .white : (cellData.title.isEmpty ? .label : .secondaryLabel)
+		titleView.textColor = active ? .white : (cellData.read ? .secondaryLabel : .label)
+		summaryView.textColor = active ? .white : (cellData.title.isEmpty && !cellData.read ? .label : .secondaryLabel)
 		dateView.textColor = active ? .white : .secondaryLabel
 		feedNameView.textColor = active ? .white : .secondaryLabel
 	}
@@ -269,24 +267,8 @@ private extension MainTimelineCell {
 			indicatorView.iconImage = Assets.Images.starredFeed
 			indicatorView.tintColor = active ? .white : Assets.Colors.star
 			indicatorView.isHidden = false
-		} else if !cellData.read {
-			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
-			indicatorView.isHidden = false
 		} else {
 			indicatorView.isHidden = true
-		}
-	}
-
-	/// Fades the content view, not the background, so the selection highlight stays full strength.
-	/// The selected row never fades, since selecting an article marks it read.
-	func updateFading(isSelected: Bool) {
-		var alpha: CGFloat = 1.0
-		if let cellData, cellData.fadesReadArticles, cellData.read, !isSelected {
-			alpha = Self.readArticleAlpha
-		}
-		if contentView.alpha != alpha {
-			contentView.alpha = alpha
 		}
 	}
 

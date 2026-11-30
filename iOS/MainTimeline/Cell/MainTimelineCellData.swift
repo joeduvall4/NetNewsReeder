@@ -13,7 +13,7 @@ import Images
 @MainActor struct MainTimelineCellData {
 
 	private static let noText = NSLocalizedString("(No Text)", comment: "No Text")
-	static let fullTitleMaximumNumberOfLines = 12
+	static let fullTitleMaximumNumberOfLines = 5
 	static let fullTitleSummaryOnlyMaximumNumberOfLines = 4
 
 	let accountID: String
@@ -38,8 +38,8 @@ import Images
 	let feedNameAndDateAboveTitle: Bool
 	let showsFullTitles: Bool
 
-	/// With `showsFullTitles`, the title gets up to `fullTitleMaximumNumberOfLines` lines and there’s no summary.
-	/// An article with no title gets up to `fullTitleSummaryOnlyMaximumNumberOfLines` lines of summary instead.
+	/// The compact iOS layout always gives titles up to five lines plus a separate preview.
+    /// Legacy layout arguments are retained to keep upstream call sites compatible.
 	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, thumbnail: UIImage?, showThumbnail: Bool, thumbnailsDisplay: TimelineThumbnailsDisplay, fadesReadArticles: Bool, feedNameAndDateAboveTitle: Bool, showsFullTitles: Bool) {
 
 		self.accountID = article.accountID
@@ -76,7 +76,7 @@ import Images
 
 		self.read = article.status.read
 		self.starred = article.status.starred
-		self.numberOfLines = showsFullTitles ? Self.fullTitleMaximumNumberOfLines : numberOfLines
+		self.numberOfLines = Self.fullTitleMaximumNumberOfLines
 		self.iconSize = iconSize
 		self.thumbnail = thumbnail
 		self.showThumbnail = showThumbnail

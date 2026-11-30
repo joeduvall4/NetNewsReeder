@@ -16,6 +16,63 @@ final class RootSplitViewController: UISplitViewController {
 	/// True during rotation, window resizes, and background snapshots, when UIKit changes the display mode on its own.
 	private(set) var isTransitioningSize = false
 
+    private var usesTwoColumnWidth = false
+
+    override func viewWillLayoutSubviews() {
+        updateColumnLayout(for: view.bounds.size)
+        super.viewWillLayoutSubviews()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateColumnLayout(for: view.bounds.size)
+    }
+
+    private func updateColumnLayout(for size: CGSize) {
+        let availableWidth = size.width - view.safeAreaInsets.left - view.safeAreaInsets.right
+        guard availableWidth > 0 else { return }
+
+        let wasTransitioningSize = isTransitioningSize
+        isTransitioningSize = true
+        defer { isTransitioningSize = wasTransitioningSize }
+
+        // Allow a 280-point timeline and a 320-point reader even when the
+        // system reports compact width, including an unfolded phone in portrait.
+        let canShowTwoColumns = availableWidth >= 600
+        if #available(iOS 26, *) {
+            // A regular size class alone does not guarantee tiling: UIKit's
+            // automatic reader minimum can force an overlay at narrow widths.
+            let readerMinimum: CGFloat = canShowTwoColumns ? 320 : UISplitViewController.automaticDimension
+            if minimumSecondaryColumnWidth != readerMinimum {
+                minimumSecondaryColumnWidth = readerMinimum
+            }
+        }
+        if canShowTwoColumns {
+            // Reading an override that has not been set raises a UIKit exception.
+            if !traitOverrides.contains(UITraitHorizontalSizeClass.self) || traitOverrides.horizontalSizeClass != .regular {
+                traitOverrides.horizontalSizeClass = .regular
+            }
+        } else {
+            traitOverrides.remove(UITraitHorizontalSizeClass.self)
+        }
+
+        // Leave room for the reader when a previously saved timeline width is large.
+        let maximumTimelineWidth = max(280, min(440, availableWidth - 320))
+        if maximumSupplementaryColumnWidth != maximumTimelineWidth {
+            maximumSupplementaryColumnWidth = maximumTimelineWidth
+        }
+
+        let usesTwoColumnWidth = canShowTwoColumns && availableWidth < 900
+        if usesTwoColumnWidth != self.usesTwoColumnWidth {
+            self.usesTwoColumnWidth = usesTwoColumnWidth
+            if usesTwoColumnWidth {
+                preferredDisplayMode = .oneBesideSecondary
+            } else if canShowTwoColumns {
+                preferredDisplayMode = UISplitViewController.DisplayMode(rawValue: AppDefaults.splitViewPreferredDisplayMode) ?? .oneBesideSecondary
+            }
+        }
+    }
+
 	override var prefersStatusBarHidden: Bool {
 		return coordinator.prefersStatusBarHidden
 	}
@@ -31,6 +88,7 @@ final class RootSplitViewController: UISplitViewController {
 
 	override func viewWillTransition(to size: CGSize, with transitionCoordinator: UIViewControllerTransitionCoordinator) {
 		isTransitioningSize = true
+        updateColumnLayout(for: size)
 		super.viewWillTransition(to: size, with: transitionCoordinator)
 		transitionCoordinator.animate(alongsideTransition: nil) { [weak self] _ in
 			self?.isTransitioningSize = false
@@ -44,8 +102,8 @@ final class RootSplitViewController: UISplitViewController {
 	func showColumn(_ column: UISplitViewController.Column, bypassDisplayModeRestriction: Bool = false) {
 		guard !coordinator.isNavigationDisabled else { return }
 
-		/// Always show the column on iPhone
-		if UIDevice.current.userInterfaceIdiom == .phone {
+		/// Collapsed navigation must always reveal the requested column.
+		if isCollapsed {
 			show(column)
 			return
 		}

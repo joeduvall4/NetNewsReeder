@@ -621,9 +621,6 @@
     "Extra Large" : {
       "comment" : "X-Large"
     },
-    "Fade Read Articles" : {
-      "comment" : "Timeline Layout: switch that fades read articles in the timeline"
-    },
     "Failed" : {
       "comment" : "Failed"
     },
@@ -658,9 +655,6 @@
     },
     "Fetching" : {
       "comment" : "Fetching"
-    },
-    "Filter Read Articles" : {
-      "comment" : "Filter Read Articles"
     },
     "Filter Read Feeds" : {
       "comment" : "Filter Read Feeds"
@@ -856,9 +850,6 @@
     },
     "Light" : {
       "comment" : "Light"
-    },
-    "Lines" : {
-      "comment" : "Lines"
     },
     "Link:" : {
       "comment" : "Link"
@@ -1201,9 +1192,6 @@
     "Return to Previous Scan Results" : {
       "comment" : "Return to previous scan results button"
     },
-    "Rows" : {
-      "comment" : "Rows"
-    },
     "Running" : {
       "comment" : "Running"
     },
@@ -1231,6 +1219,9 @@
     "Search" : {
       "comment" : "Search"
     },
+    "Search and Filter Articles" : {
+      "comment" : "Timeline menu"
+    },
     "Search Articles" : {
       "comment" : "Search Articles"
     },
@@ -1254,9 +1245,6 @@
     },
     "Select Next Up" : {
       "comment" : "Select Next Up"
-    },
-    "Selected - Filter Read Articles" : {
-      "comment" : "Selected - Filter Read Articles"
     },
     "Selected - Filter Read Feeds" : {
       "comment" : "Selected - Filter Read Feeds"
@@ -1324,6 +1312,9 @@
     },
     "Show feeds that haven’t updated in…" : {
       "comment" : "Show stale feeds text"
+    },
+    "Show Only Unread" : {
+      "comment" : "Timeline filter"
     },
     "Show Previews in Context Menus" : {
       "comment" : "Show Previews in Context Menus"
@@ -1488,6 +1479,9 @@
     },
     "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit." : {
       "comment" : "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit."
+    },
+    "Text Size" : {
+      "comment" : "Timeline text size"
     },
     "Thanks to Sheila and my family; thanks to my friends in Seattle and around the globe; thanks to the ever-patient and ever-awesome NetNewsWire beta testers.\n\nThanks to [Gus Mueller](https://shapeof.com/) for [FMDB](https://github.com/ccgus/fmdb) by [Flying Meat Software](http://flyingmeat.com/). Thanks to [GitHub](https://github.com) and [Discourse](https://discourse.com) for making open source collaboration easy and fun. Thanks to [Ben Ubois](https://benubois.com/) at [Feedbin](https://feedbin.com) for all the extra help with syncing and article rendering — and [for hosting the server for the Reader view](https://feedbin.com/blog/2019/03/11/the-future-of-full-content/)." : {
       "comment" : "A list of credits for the app.",

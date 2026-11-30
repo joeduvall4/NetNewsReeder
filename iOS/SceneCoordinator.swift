@@ -1895,7 +1895,7 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 			// Restore any bars hidden by the article controller
 			showStatusBar()
 			navigationController.setNavigationBarHidden(false, animated: true)
-			navigationController.setToolbarHidden(false, animated: true)
+			navigationController.setToolbarHidden(true, animated: true)
 			return
 		}
 	}

@@ -306,6 +306,7 @@ extension AppDefaults {
 		let platformDefaults: [String: Any] = [
 			Key.refreshClearsReadArticles: false,
 			Key.timelineNumberOfLines: 2,
+            Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.small.rawValue,
 			Key.timelineIconDimension: IconSize.medium.rawValue,
 			Key.articleFullscreenAvailable: false,
 			Key.articleFullscreenEnabled: false,
