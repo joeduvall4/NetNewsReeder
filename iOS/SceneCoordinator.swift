@@ -318,7 +318,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		timelineFeed != nil && timelineUnreadCount > 0 && AppDefaults.unreadCountDisplay == .count
 	}
 
-	private static let minimumTimelineWidth: CGFloat = 280
+	private static var minimumTimelineWidth: CGFloat { CGFloat(AppDefaults.timelineMinimumWidth) }
 	private static let maximumTimelineWidth: CGFloat = 440
 
 	private static func clampTimelineWidth(_ width: CGFloat) -> CGFloat {
@@ -663,6 +663,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func userDefaultsDidChange() {
+        rootSplitViewController.view.setNeedsLayout()
 		sortDirection = AppDefaults.timelineSortDirection
 		groupByFeed = AppDefaults.timelineGroupByFeed
 	}
@@ -850,6 +851,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	@objc private func saveTimelineWidth() {
+        guard !rootSplitViewController.isTransitioningSize else { return }
 		guard !rootSplitViewController.isCollapsed, rootSplitViewController.displayMode != .secondaryOnly else {
 			return
 		}
@@ -859,7 +861,11 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard width > 0 else {
 			return
 		}
-		AppDefaults.timelineWidth = Int(SceneCoordinator.clampTimelineWidth(width))
+		if rootSplitViewController.usesPortraitTimelineWidth {
+            AppDefaults.portraitTimelineWidth = Int(SceneCoordinator.clampTimelineWidth(width))
+        } else {
+            AppDefaults.timelineWidth = Int(SceneCoordinator.clampTimelineWidth(width))
+        }
 	}
 
 	func sidebarDidLayout() {

@@ -47,7 +47,7 @@ extension MainTimelineCellLayout {
 		let dimension: CGFloat = iconSize == .small ? 14 : (iconSize == .medium ? 16 : 20)
         r.size = CGSize(width: dimension, height: dimension)
 		r.origin.x = point.x
-		r.origin.y = point.y + 4
+		r.origin.y = point.y + 1
 		return r
 	}
 
@@ -68,7 +68,8 @@ extension MainTimelineCellLayout {
 
 	static func rectForSummary(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat, _ linesUsed: Int) -> CGRect {
 		// The preview has its own line budget, independent of title length.
-        let linesLeft = cellData.title.isEmpty ? 3 : 1
+        let linesLeft = cellData.title.isEmpty ? 3 : AppDefaults.timelinePreviewLines
+        guard linesLeft > 0 else { return .zero }
 		var r = CGRect.zero
 		if cellData.summary.isEmpty {
 			return r
@@ -114,7 +115,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 	// Keep the fork's compact sizing confined to iOS.
     static var textPointSize: CGFloat { 9 + CGFloat(AppDefaults.timelineTextSize.rawValue) * 2 }
     static var titleFont: UIFont { UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: textPointSize, weight: .medium)) }
-	static let titleBottomMargin = CGFloat(1)
+	static var titleBottomMargin: CGFloat { CGFloat(AppDefaults.timelineTextSpacing) }
 
 	static var feedNameFont: UIFont { UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: max(10, textPointSize - 2))) }
 	static let feedRightMargin = CGFloat(8)
@@ -122,11 +123,17 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 	static var dateFont: UIFont { feedNameFont }
 	static let dateMarginBottom = CGFloat(1)
 
-	static let feedNameAndDateBottomMargin = CGFloat(2) // Above the title, when feedNameAndDateAboveTitle
+	static var feedNameAndDateBottomMargin: CGFloat { titleBottomMargin }
 
 	static var summaryFont: UIFont { UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: textPointSize)) }
 
-	static let thumbnailDimension = CGFloat(60)
+	// A three-line title and one-line preview form the reference square.
+    // Measuring with the same sizer keeps the width consistent with text scaling.
+    static var thumbnailDimension: CGFloat {
+        let titleHeight = MultilineUILabelSizer.size(for: "Ag\nAg\nAg", font: titleFont, numberOfLines: 3, width: 1000).size.height
+        let summaryHeight = MultilineUILabelSizer.size(for: "Ag", font: summaryFont, numberOfLines: 1, width: 1000).size.height
+        return titleHeight + titleBottomMargin + summaryHeight
+    }
 	static let thumbnailMarginLeft = CGFloat(8)
 	static let thumbnailCornerRadius = CGFloat(4)
 	static let largeThumbnailMarginTop = CGFloat(8)
@@ -152,7 +159,9 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		var unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
 		var starRect = Self.rectForStar(currentPoint)
 
-		// Read state uses title color, so there is no separate indicator gutter.
+		if AppDefaults.timelineShowsUnreadDots {
+                currentPoint.x += Self.unreadCircleDimension + Self.unreadCircleMarginRight
+            }
 
 		if cellData.showIcon {
 			self.iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
@@ -202,7 +211,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		self.feedNameRect = feedNameRect
 		self.dateRect = dateRect
 		self.unreadIndicatorRect = unreadIndicatorRect
-		if cellData.showIcon {
+		if cellData.showIcon && !AppDefaults.timelineShowsUnreadDots {
             starRect.origin = CGPoint(x: iconImageRect.midX - starRect.width / 2, y: iconImageRect.maxY + 3)
         }
         self.starRect = starRect
@@ -210,8 +219,9 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		let textMaxY = [self.titleRect, self.summaryRect, self.feedNameRect, self.dateRect].maxY()
 
 		if showsSmallThumbnail {
-			// Right side, top aligned with the title. The cell grows if needed to fit it.
-			self.thumbnailRect = CGRect(x: rightEdge - Self.thumbnailDimension, y: titleOriginY, width: Self.thumbnailDimension, height: Self.thumbnailDimension)
+			// Fill the title and preview block, keeping the same width in every row.
+            let bodyHeight = max(1, [self.titleRect, self.summaryRect].maxY() - titleOriginY)
+            self.thumbnailRect = CGRect(x: rightEdge - Self.thumbnailDimension, y: titleOriginY, width: Self.thumbnailDimension, height: bodyHeight)
 		} else if cellData.showThumbnail && cellData.thumbnailsDisplay == .large {
 			// Below the text and icon, from the icon’s left edge (or the text’s) to the right padding.
 			let originX = cellData.showIcon ? self.iconImageRect.minX : currentPoint.x

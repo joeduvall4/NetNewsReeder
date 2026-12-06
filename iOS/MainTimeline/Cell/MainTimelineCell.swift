@@ -78,7 +78,7 @@ final class MainTimelineCell: UICollectionViewListCell {
 		feedNameView.setFrameIfNotEqual(layout.feedNameRect)
 		dateView.setFrameIfNotEqual(layout.dateRect)
 		iconView.setFrameIfNotEqual(layout.iconImageRect)
-		// Small previews are square crops; large previews retain their original aspect ratio.
+		// Small previews fill the text block; large previews retain their original aspect ratio.
         let isSmallThumbnail = cellData.thumbnailsDisplay == .small
         thumbnailView.contentMode = isSmallThumbnail ? .scaleAspectFill : .scaleAspectFit
         thumbnailView.setFrameIfNotEqual(isSmallThumbnail ? layout.thumbnailRect : layout.thumbnailRect.aspectFitRect(for: thumbnailView.image?.size ?? .zero))
@@ -199,7 +199,7 @@ private extension MainTimelineCell {
 
 	func updateSubviews() {
 		titleView.numberOfLines = MainTimelineCellData.fullTitleMaximumNumberOfLines
-        summaryView.numberOfLines = cellData.title.isEmpty ? 3 : 1
+        summaryView.numberOfLines = cellData.title.isEmpty ? 3 : max(1, AppDefaults.timelinePreviewLines)
         titleView.font = MainTimelineDefaultCellLayout.titleFont
 		titleView.attributedText = cellData.attributedTitle.applyingBaseFont(MainTimelineDefaultCellLayout.titleFont)
 
@@ -252,7 +252,12 @@ private extension MainTimelineCell {
 	}
 
 	func updateColors(active: Bool) {
-		titleView.textColor = active ? .white : (cellData.read ? .secondaryLabel : .label)
+        guard cellData != nil else { return }
+        let textAlpha: CGFloat = active && cellData.read && !AppDefaults.timelineShowsUnreadDots ? 0.65 : 1
+        for label in [titleView, summaryView, dateView, feedNameView] {
+            label.alpha = textAlpha
+        }
+		titleView.textColor = active ? .white : (cellData.read && !AppDefaults.timelineShowsUnreadDots ? .secondaryLabel : .label)
 		summaryView.textColor = active ? .white : (cellData.title.isEmpty && !cellData.read ? .label : .secondaryLabel)
 		dateView.textColor = active ? .white : .secondaryLabel
 		feedNameView.textColor = active ? .white : .secondaryLabel
@@ -267,8 +272,12 @@ private extension MainTimelineCell {
 			indicatorView.iconImage = Assets.Images.starredFeed
 			indicatorView.tintColor = active ? .white : Assets.Colors.star
 			indicatorView.isHidden = false
-		} else {
-			indicatorView.isHidden = true
+        } else if AppDefaults.timelineShowsUnreadDots && !cellData.read {
+            indicatorView.iconImage = Assets.Images.unreadCellIndicator
+            indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
+            indicatorView.isHidden = false
+        } else {
+            indicatorView.isHidden = true
 		}
 	}
 

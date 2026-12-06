@@ -143,6 +143,43 @@ extension AppDefaults {
 	}
 
 	// The iPad timeline column width. nil until the user has resized it.
+    static var portraitTimelineWidth: Int? {
+        get { UserDefaults.standard.object(forKey: "portraitTimelineWidth") as? Int }
+        set { UserDefaults.standard.set(newValue, forKey: "portraitTimelineWidth") }
+    }
+
+    static var timelineMinimumWidth: Int {
+        get { min(320, max(240, UserDefaults.standard.object(forKey: "timelineMinimumWidth") as? Int ?? 260)) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "timelineMinimumWidth")
+            NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
+        }
+    }
+
+    static var timelineTextSpacing: Int {
+        get { min(6, max(0, UserDefaults.standard.object(forKey: "timelineTextSpacing") as? Int ?? 1)) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "timelineTextSpacing")
+            NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
+        }
+    }
+
+    static var timelinePreviewLines: Int {
+        get { min(3, max(0, UserDefaults.standard.object(forKey: "timelinePreviewLines") as? Int ?? 1)) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "timelinePreviewLines")
+            NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
+        }
+    }
+
+    static var timelineShowsUnreadDots: Bool {
+        get { UserDefaults.standard.bool(forKey: "timelineShowsUnreadDots") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "timelineShowsUnreadDots")
+            NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
+        }
+    }
+
 	static var timelineWidth: Int? {
 		get {
 			UserDefaults.standard.object(forKey: Key.timelineWidth) as? Int
@@ -307,7 +344,7 @@ extension AppDefaults {
 			Key.refreshClearsReadArticles: false,
 			Key.timelineNumberOfLines: 2,
             Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.small.rawValue,
-			Key.timelineIconDimension: IconSize.medium.rawValue,
+			Key.timelineIconDimension: IconSize.small.rawValue,
 			Key.articleFullscreenAvailable: false,
 			Key.articleFullscreenEnabled: false,
 			Key.confirmMarkAllAsRead: true,
@@ -358,6 +395,10 @@ private extension AppDefaults {
 			UserDefaults.standard.set(ComparisonResult.orderedDescending.rawValue, forKey: key)
 		}
 	}
+}
+
+extension Notification.Name {
+    static let timelineCompactLayoutDidChange = Notification.Name("timelineCompactLayoutDidChange")
 }
 
 struct StateRestorationInfo {

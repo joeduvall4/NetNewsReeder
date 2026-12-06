@@ -933,6 +933,9 @@
     "Menu: Go to Feed, Open Home Page, Copy Feed URL" : {
 
     },
+    "Minimum Timeline Width" : {
+      "comment" : "Timeline layout setting"
+    },
     "More" : {
       "comment" : "More"
     },
@@ -1128,6 +1131,9 @@
     },
     "Preview" : {
       "comment" : "Preview"
+    },
+    "Preview Lines" : {
+      "comment" : "Timeline layout setting"
     },
     "Preview with Feed Icon" : {
       "comment" : "Timeline Layout: header for the preview that shows a feed icon"
@@ -1343,6 +1349,9 @@
     "Show Today" : {
       "comment" : "Show Today"
     },
+    "Show Unread Dots" : {
+      "comment" : "Timeline unread indicators"
+    },
     "Show Website" : {
       "comment" : "Show Website"
     },
@@ -1482,6 +1491,9 @@
     },
     "Text Size" : {
       "comment" : "Timeline text size"
+    },
+    "Text Spacing" : {
+      "comment" : "Timeline layout setting"
     },
     "Thanks to Sheila and my family; thanks to my friends in Seattle and around the globe; thanks to the ever-patient and ever-awesome NetNewsWire beta testers.\n\nThanks to [Gus Mueller](https://shapeof.com/) for [FMDB](https://github.com/ccgus/fmdb) by [Flying Meat Software](http://flyingmeat.com/). Thanks to [GitHub](https://github.com) and [Discourse](https://discourse.com) for making open source collaboration easy and fun. Thanks to [Ben Ubois](https://benubois.com/) at [Feedbin](https://feedbin.com) for all the extra help with syncing and article rendering — and [for hosting the server for the Reader view](https://feedbin.com/blog/2019/03/11/the-future-of-full-content/)." : {
       "comment" : "A list of credits for the app.",

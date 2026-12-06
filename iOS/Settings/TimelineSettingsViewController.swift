@@ -46,6 +46,10 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case thumbnails
 		case textSize
 		case feedNameAndDateAboveTitle
+        case unreadDots
+        case minimumWidth
+        case textSpacing
+        case previewLines
 	}
 
 	private static let numberOfLinesChoices = 1...6
@@ -100,6 +104,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 	override func viewDidLoad() {
 		super.viewDidLoad()
 		title = NSLocalizedString("Timeline", comment: "Timeline")
+        NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineTextSizeDidChange(_:)), name: .timelineCompactLayoutDidChange, object: nil)
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedIconsDisplayDidChange(_:)), name: .timelineFeedIconsDisplayDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineIconSizeDidChange(_:)), name: .timelineIconSizeDidChange, object: nil)
@@ -356,6 +361,36 @@ private extension TimelineSettingsViewController {
 			let title = NSLocalizedString("Thumbnails", comment: "Thumbnails")
 			content.text = title
 			configurePopUpButton(cell, title: title, value: AppDefaults.timelineThumbnailsDisplay.description, menu: timelineThumbnailsDisplayMenu())
+        case .unreadDots:
+            content.text = NSLocalizedString("Show Unread Dots", comment: "Timeline unread indicators")
+            configureSwitch(cell, isOn: AppDefaults.timelineShowsUnreadDots) { AppDefaults.timelineShowsUnreadDots = $0 }
+        case .minimumWidth:
+            let title = NSLocalizedString("Minimum Timeline Width", comment: "Timeline layout setting")
+            content.text = title
+            let actions = [240, 260, 280, 300, 320].map { value in
+                UIAction(title: "\(value) pt", state: value == AppDefaults.timelineMinimumWidth ? .on : .off) { _ in
+                    AppDefaults.timelineMinimumWidth = value
+                }
+            }
+            configurePopUpButton(cell, title: title, value: "\(AppDefaults.timelineMinimumWidth) pt", menu: UIMenu(options: .singleSelection, children: actions))
+        case .textSpacing:
+            let title = NSLocalizedString("Text Spacing", comment: "Timeline layout setting")
+            content.text = title
+            let actions = Array(0...6).map { value in
+                UIAction(title: "\(value) pt", state: value == AppDefaults.timelineTextSpacing ? .on : .off) { _ in
+                    AppDefaults.timelineTextSpacing = value
+                }
+            }
+            configurePopUpButton(cell, title: title, value: "\(AppDefaults.timelineTextSpacing) pt", menu: UIMenu(options: .singleSelection, children: actions))
+        case .previewLines:
+            let title = NSLocalizedString("Preview Lines", comment: "Timeline layout setting")
+            content.text = title
+            let actions = Array(0...3).map { value in
+                UIAction(title: "\(value)", state: value == AppDefaults.timelinePreviewLines ? .on : .off) { _ in
+                    AppDefaults.timelinePreviewLines = value
+                }
+            }
+            configurePopUpButton(cell, title: title, value: "\(AppDefaults.timelinePreviewLines)", menu: UIMenu(options: .singleSelection, children: actions))
         case .textSize:
             let title = NSLocalizedString("Text Size", comment: "Timeline text size")
             content.text = title
@@ -416,11 +451,11 @@ private extension TimelineSettingsViewController {
 	static func iconSizeTitle(_ iconSize: IconSize) -> String {
 		switch iconSize {
 		case .small:
-			NSLocalizedString("Small", comment: "Small")
+			"14 pt"
 		case .medium:
-			NSLocalizedString("Medium", comment: "Medium")
+			"16 pt"
 		case .large:
-			NSLocalizedString("Large", comment: "Large")
+			"20 pt"
 		}
 	}
 

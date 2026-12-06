@@ -17,6 +17,7 @@ final class RootSplitViewController: UISplitViewController {
 	private(set) var isTransitioningSize = false
 
     private var usesTwoColumnWidth = false
+    private(set) var usesPortraitTimelineWidth = false
 
     override func viewWillLayoutSubviews() {
         updateColumnLayout(for: view.bounds.size)
@@ -36,9 +37,18 @@ final class RootSplitViewController: UISplitViewController {
         isTransitioningSize = true
         defer { isTransitioningSize = wasTransitioningSize }
 
-        // Allow a 280-point timeline and a 320-point reader even when the
-        // system reports compact width, including an unfolded phone in portrait.
-        let canShowTwoColumns = availableWidth >= 600
+        // Respect the user's timeline minimum while retaining a readable article column.
+        let timelineMinimum = CGFloat(AppDefaults.timelineMinimumWidth)
+        if minimumSupplementaryColumnWidth != timelineMinimum {
+            minimumSupplementaryColumnWidth = timelineMinimum
+        }
+        let canShowTwoColumns = availableWidth >= timelineMinimum + 320
+        let portraitLayout = canShowTwoColumns && availableWidth < 900 && size.height > size.width
+        if portraitLayout != usesPortraitTimelineWidth {
+            usesPortraitTimelineWidth = portraitLayout
+            let savedWidth = portraitLayout ? AppDefaults.portraitTimelineWidth : AppDefaults.timelineWidth
+            preferredSupplementaryColumnWidth = max(timelineMinimum, CGFloat(savedWidth ?? (portraitLayout ? 280 : 320)))
+        }
         if #available(iOS 26, *) {
             // A regular size class alone does not guarantee tiling: UIKit's
             // automatic reader minimum can force an overlay at narrow widths.
@@ -57,7 +67,7 @@ final class RootSplitViewController: UISplitViewController {
         }
 
         // Leave room for the reader when a previously saved timeline width is large.
-        let maximumTimelineWidth = max(280, min(440, availableWidth - 320))
+        let maximumTimelineWidth = max(timelineMinimum, min(440, availableWidth - 320))
         if maximumSupplementaryColumnWidth != maximumTimelineWidth {
             maximumSupplementaryColumnWidth = maximumTimelineWidth
         }
@@ -92,6 +102,7 @@ final class RootSplitViewController: UISplitViewController {
 		super.viewWillTransition(to: size, with: transitionCoordinator)
 		transitionCoordinator.animate(alongsideTransition: nil) { [weak self] _ in
 			self?.isTransitioningSize = false
+                self?.coordinator.timelineDidLayout()
 		}
 	}
 
