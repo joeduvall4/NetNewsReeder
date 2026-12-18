@@ -43,6 +43,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 	private enum LayoutRow: Int, CaseIterable {
 		case feedIcons
 		case feedIconSize
+		case compactFavicons
 		case thumbnails
 		case textSize
 		case feedNameAndDateAboveTitle
@@ -357,6 +358,10 @@ private extension TimelineSettingsViewController {
 			let title = NSLocalizedString("Feed Icon Size", comment: "Feed Icon Size")
 			content.text = title
 			configurePopUpButton(cell, title: title, value: iconSizeTitle(AppDefaults.timelineIconSize), menu: timelineIconSizeMenu())
+		case .compactFavicons:
+			content.text = NSLocalizedString("Compact Favicons", comment: "Timeline setting for smaller inline feed icons")
+			content.secondaryText = NSLocalizedString("Place icons beside the feed name when unread dots are off.", comment: "Explains the Compact Favicons setting")
+			configureSwitch(cell, isOn: AppDefaults.timelineCompactFavicons) { AppDefaults.timelineCompactFavicons = $0 }
 		case .thumbnails:
 			let title = NSLocalizedString("Thumbnails", comment: "Thumbnails")
 			content.text = title

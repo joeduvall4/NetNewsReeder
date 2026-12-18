@@ -369,6 +369,9 @@
     "Color Palette" : {
       "comment" : "Color Palette"
     },
+    "Compact Favicons" : {
+      "comment" : "Timeline setting for smaller inline feed icons"
+    },
     "Completed" : {
       "comment" : "Completed"
     },
@@ -1128,6 +1131,9 @@
     },
     "Pending" : {
       "comment" : "Pending"
+    },
+    "Place icons beside the feed name when unread dots are off." : {
+      "comment" : "Explains the Compact Favicons setting"
     },
     "Preview" : {
       "comment" : "Preview"

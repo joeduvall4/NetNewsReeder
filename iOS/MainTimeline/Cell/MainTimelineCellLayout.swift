@@ -10,6 +10,16 @@ import UIKit
 import RSCore
 import Images
 
+private extension IconSize {
+	var timelineDimension: CGFloat {
+		switch self {
+		case .small: 14
+		case .medium: 16
+		case .large: 20
+		}
+	}
+}
+
 @MainActor protocol MainTimelineCellLayout {
 	var height: CGFloat { get }
 	var unreadIndicatorRect: CGRect { get }
@@ -44,8 +54,7 @@ extension MainTimelineCellLayout {
 
 	static func rectForIconView(_ point: CGPoint, iconSize: IconSize) -> CGRect {
 		var r = CGRect.zero
-		let dimension: CGFloat = iconSize == .small ? 14 : (iconSize == .medium ? 16 : 20)
-        r.size = CGSize(width: dimension, height: dimension)
+		r.size = CGSize(width: iconSize.timelineDimension, height: iconSize.timelineDimension)
 		r.origin.x = point.x
 		r.origin.y = point.y + 1
 		return r
@@ -94,6 +103,29 @@ extension MainTimelineCellLayout {
 			r.size.width = textAreaWidth
 		}
 		return r
+	}
+}
+
+/// Only the publication line reserves space for these icons. The body starts at the row inset.
+@MainActor private struct InlineFeedIcons {
+	let dimension: CGFloat
+	let showsStar: Bool
+	private let spacing: CGFloat = 4
+
+	init?(_ cellData: MainTimelineCellData) {
+		guard cellData.showIcon, AppDefaults.timelineCompactFavicons, !AppDefaults.timelineShowsUnreadDots else {
+			return nil
+		}
+		dimension = min(cellData.iconSize.timelineDimension - 2, floor(MainTimelineDefaultCellLayout.feedNameFont.lineHeight))
+		showsStar = cellData.starred
+	}
+
+	var leadingInset: CGFloat { (dimension + spacing) * (showsStar ? 2 : 1) }
+
+	func frames(x: CGFloat, line: CGRect) -> (icon: CGRect, star: CGRect) {
+		let size = min(dimension, line.height)
+		let icon = CGRect(x: x, y: line.midY - size / 2, width: size, height: size)
+		return (icon, showsStar ? icon.offsetBy(dx: dimension + spacing, dy: 0) : .zero)
 	}
 }
 
@@ -160,15 +192,18 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		var starRect = Self.rectForStar(currentPoint)
 
 		if AppDefaults.timelineShowsUnreadDots {
-                currentPoint.x += Self.unreadCircleDimension + Self.unreadCircleMarginRight
-            }
+			currentPoint.x += Self.unreadCircleDimension + Self.unreadCircleMarginRight
+		}
 
-		if cellData.showIcon {
-			self.iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
-			currentPoint.x = self.iconImageRect.maxX + Self.iconMarginRight
-		} else {
-			self.iconImageRect = CGRect.zero
-            currentPoint.x += Self.starDimension + 4
+		let inlineIcons = InlineFeedIcons(cellData)
+		var iconImageRect = CGRect.zero
+		if inlineIcons == nil {
+			if cellData.showIcon {
+				iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
+				currentPoint.x = iconImageRect.maxX + Self.iconMarginRight
+			} else {
+				currentPoint.x += Self.starDimension + 4
+			}
 		}
 
 		let rightEdge = width - (Self.cellPadding.right + insets.right)
@@ -181,7 +216,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		var dateRect = CGRect.zero
 		if cellData.feedNameAndDateAboveTitle {
 			// Spans the small thumbnail too, which lines up with the title.
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, rightEdge - currentPoint.x)
+			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, rightEdge - currentPoint.x, leadingInset: inlineIcons?.leadingInset ?? 0)
 			currentPoint.y = [feedNameRect, dateRect].maxY() + Self.feedNameAndDateBottomMargin
 			// Centered on the feed name and date line, which is the first line.
 			unreadIndicatorRect.origin.y = floor(dateRect.midY - (unreadIndicatorRect.height / 2.0))
@@ -200,21 +235,25 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		if !cellData.feedNameAndDateAboveTitle {
 			var y = [self.titleRect, self.summaryRect].maxY()
 			if y == 0 {
-				y = iconImageRect.origin.y + iconImageRect.height
-				let tmp = Self.rectForDate(cellData, currentPoint, textAreaWidth)
-				y -= tmp.height
+				let dateHeight = Self.rectForDate(cellData, currentPoint, textAreaWidth).height
+				y = inlineIcons == nil ? iconImageRect.maxY - dateHeight : Self.cellPadding.top
 			}
 			currentPoint.y = y
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
+			let metadataWidth = inlineIcons == nil ? textAreaWidth : rightEdge - currentPoint.x
+			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, metadataWidth, leadingInset: inlineIcons?.leadingInset ?? 0)
 		}
 
 		self.feedNameRect = feedNameRect
 		self.dateRect = dateRect
 		self.unreadIndicatorRect = unreadIndicatorRect
-		if cellData.showIcon && !AppDefaults.timelineShowsUnreadDots {
-            starRect.origin = CGPoint(x: iconImageRect.midX - starRect.width / 2, y: iconImageRect.maxY + 3)
-        }
-        self.starRect = starRect
+		if let inlineIcons {
+			let line = cellData.showFeedName != .none && feedNameRect.height > 0 ? feedNameRect : dateRect
+			(iconImageRect, starRect) = inlineIcons.frames(x: currentPoint.x, line: line)
+		} else if cellData.showIcon && !AppDefaults.timelineShowsUnreadDots {
+			starRect.origin = CGPoint(x: iconImageRect.midX - starRect.width / 2, y: iconImageRect.maxY + 3)
+		}
+		self.iconImageRect = iconImageRect
+		self.starRect = starRect
 
 		let textMaxY = [self.titleRect, self.summaryRect, self.feedNameRect, self.dateRect].maxY()
 
@@ -235,10 +274,11 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 	}
 
 	/// One line: the feed name at the left and the date at the right.
-	static func rectsForFeedNameAndDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat) -> (feedNameRect: CGRect, dateRect: CGRect) {
+	static func rectsForFeedNameAndDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat, leadingInset: CGFloat) -> (feedNameRect: CGRect, dateRect: CGRect) {
 		let dateRect = Self.rectForDate(cellData, point, textAreaWidth)
-		let feedNameWidth = textAreaWidth - (Self.feedRightMargin + dateRect.size.width)
-		let feedNameRect = Self.rectForFeedName(cellData, point, feedNameWidth)
+		let feedPoint = CGPoint(x: point.x + leadingInset, y: point.y)
+		let feedNameWidth = max(0, dateRect.minX - Self.feedRightMargin - feedPoint.x)
+		let feedNameRect = Self.rectForFeedName(cellData, feedPoint, feedNameWidth)
 		return (feedNameRect, dateRect)
 	}
 
@@ -274,15 +314,15 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 		currentPoint.y = MainTimelineDefaultCellLayout.cellPadding.top
 
 		self.unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
-		self.starRect = Self.rectForStar(currentPoint)
-
-		currentPoint.x += MainTimelineDefaultCellLayout.unreadCircleDimension + MainTimelineDefaultCellLayout.unreadCircleMarginRight
-
-		if cellData.showIcon {
-			self.iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
-			currentPoint.y = self.iconImageRect.maxY
-		} else {
-			self.iconImageRect = CGRect.zero
+		var starRect = Self.rectForStar(currentPoint)
+		var iconImageRect = CGRect.zero
+		let inlineIcons = InlineFeedIcons(cellData)
+		if inlineIcons == nil {
+			currentPoint.x += MainTimelineDefaultCellLayout.unreadCircleDimension + MainTimelineDefaultCellLayout.unreadCircleMarginRight
+			if cellData.showIcon {
+				iconImageRect = Self.rectForIconView(currentPoint, iconSize: cellData.iconSize)
+				currentPoint.y = iconImageRect.maxY
+			}
 		}
 
 		let textAreaWidth = width - (currentPoint.x + MainTimelineDefaultCellLayout.cellPadding.right + insets.right)
@@ -291,7 +331,7 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 		var feedNameRect = CGRect.zero
 		var dateRect = CGRect.zero
 		if cellData.feedNameAndDateAboveTitle {
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
+			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth, leadingInset: inlineIcons?.leadingInset ?? 0)
 			currentPoint.y = dateRect.maxY + MainTimelineDefaultCellLayout.feedNameAndDateBottomMargin
 		}
 
@@ -305,9 +345,14 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 
 		if !cellData.feedNameAndDateAboveTitle {
 			currentPoint.y = [self.titleRect, self.summaryRect].maxY()
-			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth)
+			(feedNameRect, dateRect) = Self.rectsForFeedNameAndDate(cellData, currentPoint, textAreaWidth, leadingInset: inlineIcons?.leadingInset ?? 0)
 		}
 
+		if let inlineIcons {
+			(iconImageRect, starRect) = inlineIcons.frames(x: currentPoint.x, line: feedNameRect.height > 0 ? feedNameRect : dateRect)
+		}
+		self.iconImageRect = iconImageRect
+		self.starRect = starRect
 		self.feedNameRect = feedNameRect
 		self.dateRect = dateRect
 
@@ -329,12 +374,16 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 	}
 
 	/// Two lines: the feed name, when shown, and then the date.
-	static func rectsForFeedNameAndDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat) -> (feedNameRect: CGRect, dateRect: CGRect) {
+	static func rectsForFeedNameAndDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat, leadingInset: CGFloat) -> (feedNameRect: CGRect, dateRect: CGRect) {
+		let inlinePoint = CGPoint(x: point.x + leadingInset, y: point.y)
 		var datePoint = point
 		var feedNameRect = CGRect.zero
 		if cellData.showFeedName != .none {
-			feedNameRect = Self.rectForFeedName(cellData, point, textAreaWidth)
+			feedNameRect = Self.rectForFeedName(cellData, inlinePoint, max(0, textAreaWidth - leadingInset))
 			datePoint.y = feedNameRect.maxY
+		}
+		if feedNameRect.height == 0 {
+			datePoint = inlinePoint
 		}
 		let dateRect = Self.rectForDate(cellData, datePoint, textAreaWidth)
 		return (feedNameRect, dateRect)

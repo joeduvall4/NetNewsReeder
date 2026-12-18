@@ -34,6 +34,7 @@ extension AppDefaults.Key {
 	static let didMigrateLegacyStateRestorationInfo = "didMigrateLegacyStateRestorationInfo"
 	static let splitViewPreferredDisplayMode = "splitViewPreferredDisplayMode"
 	static let timelineWidth = "timelineWidth"
+	static let timelineCompactFavicons = "timelineCompactFavicons"
 	static let sidebarWidth = "sidebarWidth"
 	static let didMigrateAppGroupDefaults = "didMigrateAppGroupDefaults"
 
@@ -179,6 +180,14 @@ extension AppDefaults {
             NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
         }
     }
+
+	static var timelineCompactFavicons: Bool {
+		get { UserDefaults.standard.bool(forKey: Key.timelineCompactFavicons) }
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.timelineCompactFavicons)
+			NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
+		}
+	}
 
 	static var timelineWidth: Int? {
 		get {
