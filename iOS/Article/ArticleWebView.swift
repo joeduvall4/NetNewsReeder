@@ -18,11 +18,9 @@ final class ArticleWebView: WKWebView {
 		super.init(frame: .zero, configuration: configuration)
 		isInspectable = true
 		isFindInteractionEnabled = true
-		// Transparent so a page sliding in shows its view’s background, not white, until it paints.
+		// Use the system color until WebKit paints the theme, including under the bars.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5587>
-		isOpaque = false
-		backgroundColor = .clear
-		scrollView.backgroundColor = .clear
+		backgroundColor = .systemBackground
 		updateIndicatorStyle()
 		registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
 			self.updateIndicatorStyle()
@@ -44,7 +42,7 @@ final class ArticleWebView: WKWebView {
 
 private extension ArticleWebView {
 
-	// WebKit picks the black indicator for a transparent web view, and setting .default lets it override again.
+	// Keep the indicator legible while the page loads and when the appearance changes.
 	func updateIndicatorStyle() {
 		scrollView.indicatorStyle = traitCollection.userInterfaceStyle == .dark ? .white : .black
 	}

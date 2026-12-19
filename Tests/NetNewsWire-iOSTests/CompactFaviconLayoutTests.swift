@@ -61,6 +61,35 @@ import UIKit
 		}
 	}
 
+	@Test func foldedTimelineMeasuresTextBesideTheVerticalToolbar() throws {
+		let frame = CGRect(x: 0, y: 0, width: 466, height: 678)
+		let layout = MainTimelineViewController.timelineLayout(.init(appearance: .plain))
+		let collection = CoverCollectionView(frame: frame, collectionViewLayout: layout)
+		collection.register(MainTimelineCell.self, forCellWithReuseIdentifier: MainTimelineCell.reuseIdentifier)
+		let data = cellData(starred: false, metadataAboveTitle: true)
+		let source = UICollectionViewDiffableDataSource<Int, Int>(collectionView: collection) { view, path, _ in
+			let cell = view.dequeueReusableCell(withReuseIdentifier: MainTimelineCell.reuseIdentifier, for: path) as! MainTimelineCell
+			cell.cellData = data
+			return cell
+		}
+		var snapshot = NSDiffableDataSourceSnapshot<Int, Int>()
+		snapshot.appendSections([0])
+		snapshot.appendItems([0, 1])
+		source.applySnapshotUsingReloadData(snapshot)
+		collection.layoutIfNeeded()
+		let attributes = try #require(collection.layoutAttributesForItem(at: IndexPath(item: 0, section: 0)))
+		let available = frame.width - collection.safeAreaInsets.right
+		#expect(attributes.frame.width == available)
+		let row = MainTimelineDefaultCellLayout(width: available, insets: .zero, cellData: data)
+		#expect(attributes.frame.height >= row.summaryRect.maxY)
+	}
+
+	private final class CoverCollectionView: UICollectionView {
+		override var safeAreaInsets: UIEdgeInsets {
+			UIEdgeInsets(top: 82, left: 0, bottom: 34, right: 84)
+		}
+	}
+
 	private func cellData(starred: Bool, metadataAboveTitle: Bool) -> MainTimelineCellData {
 		let id = "article"
 		let status = ArticleStatus(articleID: id, read: false, starred: starred, dateArrived: Date())

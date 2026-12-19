@@ -157,6 +157,8 @@ private extension MainTimelineCell {
 	func commonInit() {
 		isAccessibilityElement = true
 		separatorLeadingConstraint.isActive = true
+		// The section already excludes the vertical toolbar from the cell width.
+		separatorLayoutGuide.trailingAnchor.constraint(equalTo: contentView.trailingAnchor).isActive = true
 		thumbnailView.contentMode = .scaleAspectFit
 		thumbnailView.clipsToBounds = true
 		thumbnailView.layer.cornerRadius = MainTimelineDefaultCellLayout.thumbnailCornerRadius

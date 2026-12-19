@@ -193,12 +193,13 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 		// Rotating a Pro Max to landscape expands the split view — wait for the transition to settle.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5043>
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-			// Deselect only when the feeds list is full screen.
-			// <https://github.com/Ranchero-Software/NetNewsWire/issues/4691>
-			if self.coordinator.isRootSplitCollapsed, self.collectionView.indexPathsForSelectedItems?.first != nil {
-				self.coordinator.selectSidebarItem(indexPath: nil, animations: [.select])
-			}
+		guard coordinator.canDeselectOnNavigationBack else { return }
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+			// A feed may already have been opened while the transition was settling.
+			guard let self, self.coordinator.canDeselectOnNavigationBack,
+				  self.viewIfLoaded?.window != nil, self.navigationController?.topViewController === self,
+				  self.collectionView.indexPathsForSelectedItems?.first != nil else { return }
+			self.coordinator.selectSidebarItem(indexPath: nil, animations: [.select])
 		}
 	}
 

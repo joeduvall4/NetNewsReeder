@@ -70,11 +70,7 @@ final class WebViewController: UIViewController {
 		}
 	}
 	var isShowingExtractedArticle = false {
-		didSet {
-			if AppDefaults.isShowingExtractedArticle != isShowingExtractedArticle {
-				AppDefaults.isShowingExtractedArticle = isShowingExtractedArticle
-			}
-		}
+		didSet { saveReadingPosition() }
 	}
 
 	var articleExtractorButtonState: ArticleExtractorButtonState = .off {
@@ -90,13 +86,24 @@ final class WebViewController: UIViewController {
 
 	let scrollPositionQueue = CoalescingQueue(name: "Article Scroll Position", interval: 0.3, maxInterval: 0.3)
 	var windowScrollY = 0 {
-		didSet {
-			if windowScrollY != AppDefaults.articleWindowScrollY {
-				AppDefaults.articleWindowScrollY = windowScrollY
-			}
+		didSet { saveReadingPosition() }
+	}
+
+	// A page controller can prepare adjacent articles before a swipe completes.
+	// Only the selected page owns the saved position and Reader View preference.
+	func saveReadingPosition() {
+		guard let article, let selected = coordinator?.currentArticle,
+			  ArticleIdentityKey(article) == ArticleIdentityKey(selected) else { return }
+		if AppDefaults.articleWindowScrollY != windowScrollY {
+			AppDefaults.articleWindowScrollY = windowScrollY
+		}
+		if AppDefaults.isShowingExtractedArticle != isShowingExtractedArticle {
+			AppDefaults.isShowingExtractedArticle = isShowingExtractedArticle
 		}
 	}
+
 	private var restoreWindowScrollY: Int?
+	private var positionBeforeDeactivation: ReadingPosition?
 	private var isChangingSize = false
 	private var lastLayoutWidth: CGFloat = 0
 	private var isArticleContentJavascriptEnabled = AppDefaults.isArticleContentJavascriptEnabled
@@ -113,6 +120,8 @@ final class WebViewController: UIViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleAuthorAvatarImageDidChange(_:)), name: .authorAvatarImageDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(currentArticleThemeDidChangeNotification(_:)), name: .CurrentArticleThemeDidChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleSceneDidEnterBackground(_:)), name: UIScene.didEnterBackgroundNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(sceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserDefaultsDidChange(_:)), name: UserDefaults.didChangeNotification, object: nil)
 
 		// Configure the tap zones
@@ -157,6 +166,56 @@ final class WebViewController: UIViewController {
 	}
 
 	// MARK: Notifications
+
+	// Taking a scene snapshot can clamp the web view's offset to a viewport
+	// without toolbars. Keep the distance from the top of the document.
+	struct ReadingPosition {
+		private let width: CGFloat
+		private let zoom: CGFloat
+		private let y: CGFloat
+
+		@MainActor init(_ scrollView: UIScrollView) {
+			width = scrollView.bounds.width
+			zoom = scrollView.zoomScale
+			y = max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top)
+		}
+
+		var documentOffset: Int? {
+			WebViewController.scrollOffset(from: y / zoom)
+		}
+
+		@MainActor func restore(in scrollView: UIScrollView) {
+			// When the article reflows, its DOM anchor handles the change in width.
+			guard width == scrollView.bounds.width, zoom == scrollView.zoomScale,
+				  !scrollView.isTracking else { return }
+			let insets = scrollView.adjustedContentInset
+			let maxY = max(0, scrollView.contentSize.height + insets.top + insets.bottom - scrollView.bounds.height)
+			let target = min(y, maxY) - insets.top
+			if scrollView.contentOffset.y != target {
+				scrollView.contentOffset.y = target
+			}
+		}
+	}
+
+	@objc private func sceneWillDeactivate(_ notification: Notification) {
+		guard let scene = notification.object as? UIScene, scene === viewIfLoaded?.window?.windowScene,
+			  !isChangingSize, let webView, article != nil else { return }
+		let position = ReadingPosition(webView.scrollView)
+		positionBeforeDeactivation = position
+		// The coalesced JavaScript callback may not run before suspension.
+		if !webView.isLoading, restoreWindowScrollY == nil, let offset = position.documentOffset {
+			windowScrollY = offset
+		}
+	}
+
+	@objc private func sceneDidActivate(_ notification: Notification) {
+		guard let scene = notification.object as? UIScene, scene === viewIfLoaded?.window?.windowScene,
+			  let position = positionBeforeDeactivation else { return }
+		positionBeforeDeactivation = nil
+		if let scrollView = webView?.scrollView {
+			position.restore(in: scrollView)
+		}
+	}
 
 	@objc func handleSceneDidEnterBackground(_ notification: Notification) {
 		// The share sheet is a popover on iPad. Opening the article in another browser
@@ -647,26 +706,27 @@ extension WebViewController: UIScrollViewDelegate {
 	}
 
 	@objc func scrollPositionDidChange() {
-		guard !isChangingSize else {
+		guard !isChangingSize, positionBeforeDeactivation == nil, let article, let webView,
+			  !webView.isLoading || webView.scrollView.isDragging || webView.scrollView.isDecelerating else {
 			return
 		}
-		let articleIDWhenAsked = article?.articleID
-		webView?.evaluateJavaScript("recordScrollAnchor(); window.scrollY") { (scrollY, error) in
-			guard error == nil else {
-				return
-			}
+		let key = ArticleIdentityKey(article)
+		webView.evaluateJavaScript("recordScrollAnchor(); window.scrollY") { [weak self, weak webView] (scrollY, error) in
 			// A late callback must not record the previous article’s offset.
 			// <https://github.com/Ranchero-Software/NetNewsWire/issues/5243>
-			guard articleIDWhenAsked == self.article?.articleID else {
+			guard let self, webView === self.webView, !self.isChangingSize, self.positionBeforeDeactivation == nil,
+				  let current = self.article, key == ArticleIdentityKey(current),
+				  error == nil, let offset = Self.scrollOffset(from: scrollY) else {
 				return
 			}
-			let javascriptScrollY = scrollY as? Int ?? 0
-			// I don't know why this value gets returned sometimes, but it is in error
-			guard javascriptScrollY != 33554432 else {
-				return
-			}
-			self.windowScrollY = javascriptScrollY
+			self.windowScrollY = offset
 		}
+	}
+
+	// WebKit reports fractional CSS pixels and occasionally an invalid 2^25 sentinel.
+	nonisolated static func scrollOffset(from value: Any?) -> Int? {
+		guard let y = (value as? NSNumber)?.doubleValue, y.isFinite, y < 33_554_432 else { return nil }
+		return Int(max(0, y).rounded())
 	}
 }
 
@@ -737,6 +797,7 @@ private extension WebViewController {
 
 	func renderPage(_ webView: ArticleWebView?) {
 		guard let webView = webView else { return }
+		positionBeforeDeactivation = nil
 
 		// Rendering during an element-fullscreen transition triggers a WebKit
 		// RELEASE_ASSERT. Exit fullscreen first — the strong webView capture

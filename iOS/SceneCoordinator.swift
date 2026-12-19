@@ -89,7 +89,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	private(set) var isSearching: Bool = false
 	private var savedSearchArticles: ArticleArray?
 	private var savedSearchArticleIDs: Set<String>?
-	private var isRestoringState = false
+	private var pendingRestoration: StateRestorationInfo?
+	private var isRestoringState: Bool { pendingRestoration != nil }
 
 	var isTimelineViewControllerPending = false
 	var isArticleViewControllerPending = false
@@ -126,6 +127,13 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	var isRootSplitCollapsed: Bool {
 		return rootSplitViewController.isCollapsed
+	}
+
+	// UIKit temporarily collapses the split view for background snapshots. A controller
+	// appearing during that transition doesn't mean the reader tapped Back.
+	var canDeselectOnNavigationBack: Bool {
+		isRootSplitCollapsed && !isRestoringState && !rootSplitViewController.isSizeChanging &&
+			rootSplitViewController.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive
 	}
 
 	// In collapsed mode, the article view is in the window only while it’s on top of the navigation stack.
@@ -411,8 +419,6 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		let stateInfo = StateRestorationInfo()
 
-		isRestoringState = true
-
 		if AppDefaults.isFirstRun {
 			// Expand top-level items on first run.
 			for sectionNode in treeController.rootNode.childNodes {
@@ -425,62 +431,61 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		hidingReadArticlesState.copy(from: stateInfo)
 
+		if restoreSelection, let id = stateInfo.selectedSidebarItem, let node = nodeFor(sidebarItemID: id) {
+			pendingRestoration = stateInfo
+			// A saved selection can outlive its section's expansion state.
+			var ancestor = node.parent
+			while let parent = ancestor, !parent.isRoot {
+				markExpanded(parent)
+				ancestor = parent.parent
+			}
+		}
+
 		// Ensure the view is loaded so dataSource is initialized before rebuilding
 		_ = mainFeedCollectionViewController.view
 
-		rebuildBackingStores(initialLoad: true)
+		// The sidebar serializes snapshot updates. Resolve the row only once it's applied.
+		rebuildBackingStores(initialLoad: true, completion: { [weak self] in
+			self?.restoreSelectedSidebarItem()
+		})
 
 		// You can’t assign the Feeds Read Filter until we’ve built the backing stores at least once or there is nothing
 		// for state restoration to work with while we are waiting for the unread counts to initialize.
 		treeControllerDelegate.isReadFiltered = stateInfo.hideReadFeeds
-
-		guard restoreSelection else {
-			isRestoringState = false
-			return
-		}
-
-		restoreSelectedSidebarItemAndArticle(stateInfo)
 	}
 
-	private func restoreSelectedSidebarItemAndArticle(_ stateInfo: StateRestorationInfo) {
-		guard let selectedSidebarItem = stateInfo.selectedSidebarItem else {
-			isRestoringState = false
+	private func restoreSelectedSidebarItem() {
+		guard let id = pendingRestoration?.selectedSidebarItem else {
 			return
 		}
 
-		guard let sidebarItemNode = nodeFor(sidebarItemID: selectedSidebarItem),
-			  let indexPath = indexPathFor(sidebarItemNode) else {
-			isRestoringState = false
+		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
+		guard let item = snapshot.itemIdentifiers.first(where: { $0.sidebarItemID == id }),
+			  let indexPath = mainFeedCollectionViewController.indexPath(for: item) else {
+			pendingRestoration = nil
 			return
 		}
-		selectSidebarItem(indexPath: indexPath, animations: []) {
-			self.restoreSelectedArticle(stateInfo)
+		if pendingRestoration?.selectedArticle == nil {
+			pendingRestoration = nil
 		}
+		selectSidebarItem(indexPath: indexPath, deselectArticle: false)
 	}
 
-	private func restoreSelectedArticle(_ stateInfo: StateRestorationInfo) {
-		defer {
-			isRestoringState = false
-		}
-
-		guard let articleSpecifier = stateInfo.selectedArticle else {
+	private func restoreSelectedArticleIfNeeded() {
+		guard let stateInfo = pendingRestoration, stateInfo.selectedSidebarItem == timelineFeed?.sidebarItemID else {
 			return
 		}
-
-		let article = articles.article(matching: articleSpecifier) ??
-		AccountManager.shared.fetchArticle(accountID: articleSpecifier.accountID,
-										   articleID: articleSpecifier.articleID)
-
-		if let article {
-			// Disable animation since this function runs only during state restoration on launch.
-			UIView.performWithoutAnimation {
-				selectArticle(article, isShowingExtractedArticle: stateInfo.isShowingExtractedArticle, articleWindowScrollY: stateInfo.articleWindowScrollY)
-			}
+		pendingRestoration = nil
+		guard let specifier = stateInfo.selectedArticle, let article = articles.article(matching: specifier) else {
+			return
+		}
+		UIView.performWithoutAnimation {
+			selectArticle(article, markingRead: false, isShowingExtractedArticle: stateInfo.isShowingExtractedArticle, articleWindowScrollY: stateInfo.articleWindowScrollY)
 		}
 	}
 
 	func handle(_ activity: NSUserActivity) {
-		guard let activityType = ActivityType(rawValue: activity.activityType) else {
+		guard let activityType = ActivityType(rawValue: activity.activityType), activityType != .restoration else {
 			return
 		}
 
@@ -1193,11 +1198,12 @@ struct SidebarItemNode: Hashable, Sendable {
 		Self.logger.debug("SceneCoordinator: selectSidebarItem")
 
 		// Compare by feed identity, not indexPath — indexPath can change when feeds are added/removed
-		var tappedFeed: AnyObject?
-		if let indexPath {
-			tappedFeed = nodeFor(indexPath)?.representedObject as AnyObject?
+		let tappedFeed = indexPath.flatMap { nodeFor($0)?.representedObject as? SidebarItem }
+		if let pendingRestoration, pendingRestoration.selectedSidebarItem != tappedFeed?.sidebarItemID {
+			self.pendingRestoration = nil
+			AppDefaults.selectedArticle = nil
 		}
-		guard tappedFeed !== timelineFeed as AnyObject? else {
+		guard tappedFeed as AnyObject? !== timelineFeed as AnyObject? else {
 			// Same feed — just make sure the timeline is showing.
 			if indexPath != nil {
 				rootSplitViewController.showColumn(.supplementary)
@@ -1207,13 +1213,15 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 
 		currentFeedIndexPath = indexPath
+		// A refresh or suspension can supersede the fetch before its completion runs.
+		AppDefaults.selectedSidebarItem = tappedFeed?.sidebarItemID
 		mainFeedCollectionViewController.updateFeedSelection(animations: animations)
 
 		if deselectArticle {
 			selectArticle(nil)
 		}
 
-		if let ip = indexPath, let node = nodeFor(ip), let sidebarItem = node.representedObject as? SidebarItem {
+		if let sidebarItem = tappedFeed {
 
 			self.activityManager.selecting(sidebarItem: sidebarItem)
 			self.rootSplitViewController.showColumn(.supplementary)
@@ -1221,7 +1229,6 @@ struct SidebarItemNode: Hashable, Sendable {
 				if self.isReadFeedsFiltered {
 					self.rebuildBackingStores()
 				}
-				AppDefaults.selectedSidebarItem = sidebarItem.sidebarItemID
 				completion?()
 			}
 
@@ -1233,7 +1240,6 @@ struct SidebarItemNode: Hashable, Sendable {
 				}
 				self.activityManager.invalidateSelecting()
 				self.rootSplitViewController.showColumn(.primary)
-				AppDefaults.selectedSidebarItem = nil
 				completion?()
 			}
 
@@ -1284,6 +1290,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			reportReselectedHiddenArticle(article)
 		}
 
+		pendingRestoration = nil
 		currentArticle = article
 		activityManager.reading(feed: timelineFeed, article: article)
 
@@ -1349,6 +1356,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func beginSearching() {
+		pendingRestoration = nil
 		isSearching = true
 		preSearchTimelineFeed = timelineFeed
 		savedSearchArticles = articles
@@ -1962,11 +1970,7 @@ extension SceneCoordinator: UISplitViewControllerDelegate {
 extension SceneCoordinator: UINavigationControllerDelegate {
 
 	func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-		guard UIApplication.shared.applicationState != .background else {
-			return
-		}
-
-		guard rootSplitViewController.isCollapsed else {
+		guard canDeselectOnNavigationBack else {
 			return
 		}
 
@@ -1982,7 +1986,7 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 		// This happens when we are going to the next unread and we need to grab another timeline to continue.  The
 		// ArticleViewController will be pushed, but we will briefly show the Timeline.  Don’t clear things out when that happens.
 		// Also skip during state restoration so we don’t clear the restored article.
-		if viewController === mainTimelineViewController && rootSplitViewController.isCollapsed && !isArticleViewControllerPending && !isRestoringState {
+		if viewController === mainTimelineViewController && !isArticleViewControllerPending {
 			currentArticle = nil
 			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
 			activityManager.invalidateReading()
@@ -2188,7 +2192,13 @@ private extension SceneCoordinator {
 		Self.rebuildCount += 1
 #endif
 
-		addToFilterExceptionsIfNecessary(timelineFeed)
+		// An unread-count update can rebuild the tree while the first snapshot
+		// is still being applied and the timeline has no selection yet.
+		if timelineFeed == nil, let id = pendingRestoration?.selectedSidebarItem {
+			addToFilterExceptionsIfNecessary(nodeFor(sidebarItemID: id)?.representedObject as? SidebarItem)
+		} else {
+			addToFilterExceptionsIfNecessary(timelineFeed)
+		}
 		treeController.rebuild()
 		treeControllerDelegate.resetFilterExceptions()
 
@@ -2716,13 +2726,20 @@ private extension SceneCoordinator {
 		precondition(Thread.isMainThread)
 		cancelPendingAsyncFetches()
 
-		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
+		var fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
+		// The selected article may have become read just before leaving an unread-only
+		// timeline. Include it even if a newer refresh supersedes the initial request.
+		if let specifier = pendingRestoration?.selectedArticle,
+		   let account = AccountManager.shared.existingAccount(accountID: specifier.accountID) {
+			fetchers.append(SingleArticleFetcher(account: account, articleID: specifier.articleID))
+		}
 		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
 			}
 			completion(articles)
+			strongSelf.restoreSelectedArticleIfNeeded()
 		}
 
 		fetchRequestQueue.add(fetchOperation)
@@ -2829,7 +2846,7 @@ private extension SceneCoordinator {
 		}
 
 		// A deep link supersedes any in-flight state restoration.
-		isRestoringState = false
+		pendingRestoration = nil
 
 		guard let articlePathUserInfo = userInfo[UserInfoKey.articlePath] as? [AnyHashable: Any],
 			  let accountID = articlePathUserInfo[ArticlePathKey.accountID] as? String,

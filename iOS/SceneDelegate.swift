@@ -15,6 +15,17 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	var window: UIWindow?
 	var coordinator: SceneCoordinator!
 
+	// Our restoration activity describes the existing scene. Only an explicit
+	// navigation request should take precedence over its saved selection.
+	static func navigationActivity(in activities: Set<NSUserActivity>) -> NSUserActivity? {
+		activities.first { activity in
+			switch ActivityType(rawValue: activity.activityType) {
+			case .selectFeed, .readArticle, .nextUnread: true
+			case .restoration, .addFeedIntent, nil: false
+			}
+		}
+	}
+
 	// UIWindowScene delegate
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -40,10 +51,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		// and article — at the same time would start two competing navigations.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/4638>
 		// Restore the window state, but skip restoring the selection.
+		let activities = connectionOptions.userActivities
+		let navigationActivity = Self.navigationActivity(in: activities)
 		let hasPendingExternalAction = connectionOptions.notificationResponse != nil ||
 			connectionOptions.urlContexts.first?.url != nil ||
 			connectionOptions.shortcutItem != nil ||
-			!connectionOptions.userActivities.isEmpty
+			navigationActivity != nil
 
 		coordinator.restoreWindowState(restoreSelection: !hasPendingExternalAction)
 
@@ -68,7 +81,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 		// Handle activities from external sources (Handoff, Spotlight, Siri Shortcuts).
 		// Skip handling session.stateRestorationActivity since UserDefaults now handles state restoration.
-		if let userActivity = connectionOptions.userActivities.first {
+		if let userActivity = navigationActivity ?? activities.first(where: { $0.activityType == ActivityType.addFeedIntent.rawValue }) {
 			coordinator.handle(userActivity)
 		}
 	}

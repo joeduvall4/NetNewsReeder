@@ -6,9 +6,19 @@
 			[[style]]
 		</style>
 		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function(event) {
-				window.scrollTo(0, [[windowScrollY]]);
-			})
+			document.addEventListener("DOMContentLoaded", function() {
+				const savedY = [[windowScrollY]];
+				if (savedY <= 0) return;
+				window.scrollTo(0, savedY);
+				// Images can make the document tall enough to reach the saved position
+				// only after loading. Retry unless the reader has already scrolled.
+				const initialY = window.scrollY;
+				if (initialY < savedY) {
+					window.addEventListener("load", function() {
+						if (window.scrollY === initialY) window.scrollTo(0, savedY);
+					}, { once: true });
+				}
+			});
 		</script>
 		<base href="[[baseURL]]">
 	</head>

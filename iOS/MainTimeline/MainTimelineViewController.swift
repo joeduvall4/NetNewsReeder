@@ -287,26 +287,11 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		// Deselect only when returning from article navigation, and not while
 		// another article push is in flight.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/5417>
-		if let coordinator, coordinator.isRootSplitCollapsed,
+		if let coordinator, coordinator.canDeselectOnNavigationBack,
 		   didPushArticleViewController,
 		   !coordinator.isArticleViewControllerPending {
 			didPushArticleViewController = false
-			self.deselectIfNecessary()
-		}
-	}
-
-	func deselectIfNecessary() {
-		Self.logger.debug("MainTimelineViewController: deselectIfNecessary")
-
-		guard traitCollection.userInterfaceIdiom == .phone else {
-			return
-		}
-		guard let coordinator, coordinator.isRootSplitCollapsed else {
-			return
-		}
-
-		if coordinator.currentArticle != nil {
-			Self.logger.debug("MainTimelineViewController: deselectIfNecessary deselecting")
+			guard traitCollection.userInterfaceIdiom == .phone, coordinator.currentArticle != nil else { return }
 			if let indexPath = collectionView?.indexPathsForSelectedItems?.first {
 				collectionView?.deselectItem(at: indexPath, animated: true)
 			}
@@ -782,6 +767,35 @@ extension MainTimelineViewController {
 	}
 }
 
+// MARK: - Timeline Layout
+
+extension MainTimelineViewController {
+
+	static func timelineLayout(_ config: UICollectionLayoutListConfiguration) -> UICollectionViewCompositionalLayout {
+		let layout = UICollectionViewCompositionalLayout { _, layoutEnvironment in
+			let section = NSCollectionLayoutSection.list(using: config, layoutEnvironment: layoutEnvironment)
+
+			// The proposed width includes space under the sidebar and the Duo's
+			// vertical controls. Measure the text at the width the cell will draw.
+			let container = layoutEnvironment.container
+			let insets = container.effectiveContentSize.width > 0 ? container.effectiveContentInsets : .zero
+			let rowInsets = NSDirectionalEdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing)
+			section.contentInsets = rowInsets
+
+			for boundarySupplementaryItem in section.boundarySupplementaryItems {
+				// Plain lists pin footers to the visible area. The footer belongs after the last row.
+				boundarySupplementaryItem.pinToVisibleBounds = false
+				// The section’s insets don’t apply to the footer.
+				boundarySupplementaryItem.contentInsets = rowInsets
+			}
+
+			return section
+		}
+		layout.configuration.contentInsetsReference = .safeArea
+		return layout
+	}
+}
+
 // MARK: - Split View State
 
 extension MainTimelineViewController {
@@ -1039,35 +1053,7 @@ private extension MainTimelineViewController {
 		collectionView?.refreshControl?.addTarget(self, action: #selector(refreshAccounts(_:)), for: .valueChanged)
 		collectionView?.contentInsetAdjustmentBehavior = .automatic
 
-		let layout = UICollectionViewCompositionalLayout { _, layoutEnvironment in
-			let listConfig = config
-
-			let section = NSCollectionLayoutSection.list(using: listConfig, layoutEnvironment: layoutEnvironment)
-
-			/// Note to future self: apply insets that affect cell width
-			/// calculations (leading swipe actions with sidebar visible)
-			let sidebarOverlapWidth = layoutEnvironment.container.contentInsets.leading
-			// container.contentSize includes the width under the sidebar.
-			let remainingWidth = layoutEnvironment.container.contentSize.width - sidebarOverlapWidth
-			let leadingInset = remainingWidth > 0 ? sidebarOverlapWidth : 0
-			section.contentInsets = NSDirectionalEdgeInsets(
-				top: 0,
-				leading: leadingInset,
-				bottom: 0,
-				trailing: 0
-			)
-
-			for boundarySupplementaryItem in section.boundarySupplementaryItems {
-				// Plain lists pin footers to the visible area. The footer belongs after the last row.
-				boundarySupplementaryItem.pinToVisibleBounds = false
-				// The section’s inset doesn’t apply to the footer, so it gets its own, to keep it out from under the sidebar.
-				boundarySupplementaryItem.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: leadingInset, bottom: 0, trailing: 0)
-			}
-
-			return section
-		}
-		layout.configuration.contentInsetsReference = .safeArea
-		collectionView?.collectionViewLayout = layout
+		collectionView?.collectionViewLayout = Self.timelineLayout(config)
 	}
 
 	private func makeDataSource(_ collectionView: UICollectionView) -> UICollectionViewDiffableDataSource<Int, Article> {

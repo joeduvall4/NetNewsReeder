@@ -571,6 +571,7 @@ extension ArticleViewController: UIPageViewControllerDelegate {
 		guard let article = currentWebViewController?.article else { return }
 
 		coordinator.selectArticle(article, animations: [.select, .scroll, .navigation])
+		currentWebViewController?.saveReadingPosition()
 		syncArticleExtractorButtonState()
 
 		for viewController in previousViewControllers {
