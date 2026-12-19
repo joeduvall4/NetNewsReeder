@@ -132,13 +132,15 @@ typealias FetchRequestOperationResultBlock = (Set<Article>, FetchRequestOperatio
 	var isFinished = false
 	private let fetchers: [ArticleFetcher]
 	private let findsThumbnailURLs: Bool
+	private let starredOnly: Bool
 
-	init(id: Int, hidingReadArticlesState: HidingReadArticlesState, fetchers: [ArticleFetcher], findsThumbnailURLs: Bool, resultBlock: @escaping FetchRequestOperationResultBlock) {
+	init(id: Int, hidingReadArticlesState: HidingReadArticlesState, fetchers: [ArticleFetcher], findsThumbnailURLs: Bool, starredOnly: Bool = false, resultBlock: @escaping FetchRequestOperationResultBlock) {
 		precondition(Thread.isMainThread)
 		self.id = id
 		self.hidingReadArticlesState = hidingReadArticlesState
 		self.fetchers = fetchers
 		self.findsThumbnailURLs = findsThumbnailURLs
+		self.starredOnly = starredOnly
 		self.resultBlock = resultBlock
 	}
 
@@ -208,7 +210,10 @@ typealias FetchRequestOperationResultBlock = (Set<Article>, FetchRequestOperatio
 
 			for fetcher in fetchers {
 				let articles: Set<Article>
-				if fetcherHidesReadArticles(fetcher) {
+				if starredOnly {
+					// Stars include read stories, but never single-article restoration exceptions.
+					articles = await (fetcher as? StarredArticleFetcher)?.fetchStarredArticlesAsync() ?? []
+				} else if fetcherHidesReadArticles(fetcher) {
 					articles = await fetcher.fetchUnreadArticlesAsync()
 				} else {
 					articles = await fetcher.fetchArticlesAsync()

@@ -28,10 +28,7 @@ import WebKit
 		}
 		let root = try makeRoot()
 		let coordinator = try #require(root.coordinator)
-		defer {
-			coordinator.suspend()
-			root.coordinator = nil
-		}
+		defer { root.tearDownTestScene() }
 		let unread = SmartFeedsController.shared.unreadFeed
 		defaults.set([], forKey: AppDefaults.Key.expandedContainers)
 		AppDefaults.selectedSidebarItem = unread.sidebarItemID
@@ -52,7 +49,7 @@ import WebKit
 		let saved = StateRestorationInfo()
 		let root = try makeRoot()
 		defer {
-			root.coordinator = nil
+			root.tearDownTestScene()
 			AppDefaults.selectedArticle = saved.selectedArticle
 			AppDefaults.articleWindowScrollY = saved.articleWindowScrollY
 			AppDefaults.isShowingExtractedArticle = saved.isShowingExtractedArticle
@@ -126,7 +123,7 @@ import WebKit
 
 	@Test func themeBackgroundExtendsUnderReaderControls() async throws {
 		let root = try makeRoot()
-		defer { root.coordinator = nil }
+		defer { root.tearDownTestScene() }
 		let handler = ArticleIconSchemeHandler(coordinator: root.coordinator)
 		let webView = ArticleWebView(articleIconSchemeHandler: handler)
 		webView.frame = CGRect(x: 0, y: 0, width: 428, height: 951)
@@ -161,5 +158,23 @@ import WebKit
 					   contentHTML: nil, contentText: "Text", markdown: nil, url: nil, externalURL: nil, summary: nil,
 					   imageURL: nil, thumbnailURL: nil, datePublished: nil, dateModified: nil, authors: nil,
 					   attachments: nil, status: status)
+	}
+}
+
+extension RootSplitViewController {
+	func tearDownTestScene() {
+		// UIKit can retain a column past the test. Stop its notifications before
+		// releasing the coordinator that its unread-count observer relies on.
+		coordinator?.suspend()
+		if let coordinator {
+			NotificationCenter.default.removeObserver(coordinator)
+		}
+		for column in [UISplitViewController.Column.primary, .supplementary, .secondary] {
+			if let controller = viewController(for: column) {
+				NotificationCenter.default.removeObserver(controller)
+			}
+		}
+		delegate = nil
+		coordinator = nil
 	}
 }

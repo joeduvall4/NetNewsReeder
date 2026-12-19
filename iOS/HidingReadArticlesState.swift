@@ -9,12 +9,19 @@
 import Foundation
 import Account
 
+enum TimelineFilter: Hashable {
+	case all, unread, starred
+}
+
 @MainActor final class HidingReadArticlesState {
+	// Starred lasts for the current sidebar selection, leaving its saved read filter intact.
+	private var starredSidebarItemID: SidebarItemIdentifier?
 	private var smartFeedsHidingReadArticles = Set<String>()
 	private var feedsHidingReadArticles = [String: Set<String>]() // accountID: Set<feed.feedID>
 	private var foldersShowingReadArticles = [String: Set<String>]() // accountID: Set<folder.nameForDisplay>
 
 	func copy(from stateRestorationInfo: StateRestorationInfo) {
+		resetTemporaryFilter()
 		smartFeedsHidingReadArticles = stateRestorationInfo.smartFeedsHidingReadArticles
 		feedsHidingReadArticles = stateRestorationInfo.feedsHidingReadArticles
 		foldersShowingReadArticles = stateRestorationInfo.foldersShowingReadArticles
@@ -24,6 +31,44 @@ import Account
 		saveSmartFeedsHidingReadArticles()
 		saveFeedsHidingReadArticles()
 		saveFoldersShowingReadArticles()
+	}
+
+	func timelineFilter(for sidebarItemID: SidebarItemIdentifier) -> TimelineFilter? {
+		switch sidebarItemID {
+		case .smartFeed:
+			return nil
+		case .feed, .folder:
+			if starredSidebarItemID == sidebarItemID {
+				return .starred
+			}
+			return isHidingReadArticles(for: sidebarItemID) ? .unread : .all
+		}
+	}
+
+	func setTimelineFilter(_ filter: TimelineFilter, for sidebarItemID: SidebarItemIdentifier) {
+		guard let current = timelineFilter(for: sidebarItemID), current != filter else {
+			return
+		}
+		if filter == .starred {
+			starredSidebarItemID = sidebarItemID
+			return
+		}
+		resetTemporaryFilter()
+		let hideRead = filter == .unread
+		if hideRead != isHidingReadArticles(for: sidebarItemID) {
+			saveHidingReadArticles(for: sidebarItemID, hiding: hideRead)
+		}
+	}
+
+	func resetTemporaryFilter() {
+		starredSidebarItemID = nil
+	}
+
+	// A folder's sidebar identifier includes its display name.
+	func selectedFolderDidChangeName(_ folder: Folder) {
+		if case .folder(let accountID, _)? = starredSidebarItemID, accountID == folder.accountID {
+			starredSidebarItemID = folder.sidebarItemID
+		}
 	}
 
 	func toggleHidingReadArticles(for sidebarItemID: SidebarItemIdentifier) {
@@ -38,6 +83,9 @@ import Account
 	}
 
 	func isHidingReadArticles(for sidebarItemID: SidebarItemIdentifier) -> Bool {
+		if starredSidebarItemID == sidebarItemID {
+			return false
+		}
 		switch sidebarItemID {
 
 		case .smartFeed(let id):

@@ -34,6 +34,7 @@ final class ArticleViewController: UIViewController {
 	private var pageViewController: UIPageViewController!
 	private var isPageTransitionInProgress = false
 	private var pendingSetViewController: WebViewController?
+	private var refreshPagesAfterSwipe = false
 
 	private var currentWebViewController: WebViewController? {
 		return pageViewController?.viewControllers?.first as? WebViewController
@@ -76,25 +77,7 @@ final class ArticleViewController: UIViewController {
 
 			if let controller = currentWebViewController, controller.article != article {
 				controller.setArticle(article)
-				if isPageTransitionInProgress {
-					// Calling setViewControllers during an active page transition trips a UIPageViewController
-					// internal assertion (NSInternalInconsistencyException) and crashes the app. Stash the
-					// controller and flush it from didFinishAnimating once the transition has ended.
-					pendingSetViewController = controller
-				} else {
-					DispatchQueue.main.async {
-						// You have to set the view controller to clear out the UIPageViewController child controller cache.
-						// You also have to do it in an async call or you will get a strange assertion error.
-						// Re-check the transition state: a user swipe between enqueue and execution can flip
-						// isPageTransitionInProgress to true, and calling setViewControllers then would crash.
-						if self.isPageTransitionInProgress {
-							self.pendingSetViewController = controller
-						} else {
-							self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
-							self.syncArticleExtractorButtonState()
-						}
-					}
-				}
+				resetPages(around: controller)
 			}
 			updateUI()
 			syncArticleExtractorButtonState()
@@ -287,6 +270,34 @@ final class ArticleViewController: UIViewController {
 	override func viewSafeAreaInsetsDidChange() {
 		// This will animate if the show/hide bars animation is happening.
 		view.layoutIfNeeded()
+	}
+
+	func timelineFilterDidRefresh() {
+		updateUI()
+		guard article != nil, let controller = currentWebViewController else { return }
+		if isPageTransitionInProgress {
+			refreshPagesAfterSwipe = true
+		} else {
+			resetPages(around: controller)
+		}
+	}
+
+	// Keep the current web view and its scroll position, but discard cached neighbors.
+	// UIKit asserts if setViewControllers runs during a swipe or its completion.
+	private func resetPages(around controller: WebViewController) {
+		if isPageTransitionInProgress {
+			pendingSetViewController = controller
+			return
+		}
+		DispatchQueue.main.async {
+			// A swipe may have started while the reset was queued.
+			if self.isPageTransitionInProgress {
+				self.pendingSetViewController = controller
+			} else {
+				self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
+				self.syncArticleExtractorButtonState()
+			}
+		}
 	}
 
 	func updateUI() {
@@ -551,21 +562,31 @@ extension ArticleViewController: UIPageViewControllerDelegate {
 	func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
 		isPageTransitionInProgress = false
 
+		let refreshPages = refreshPagesAfterSwipe
+		refreshPagesAfterSwipe = false
 		if let pending = pendingSetViewController {
 			pendingSetViewController = nil
-			// Async because UIKit is still finishing the swipe — a synchronous
-			// setViewControllers here triggers an assertion in _UIQueuingScrollView.
-			DispatchQueue.main.async {
-				if self.isPageTransitionInProgress {
-					self.pendingSetViewController = pending
-				} else {
-					self.pageViewController.setViewControllers([pending], direction: .forward, animated: false, completion: nil)
-					self.syncArticleExtractorButtonState()
-				}
-			}
+			resetPages(around: pending)
+			if coordinator.timelineFilter != nil { return }
 		}
 
 		syncArticleExtractorButtonState()
+
+		if let filter = coordinator.timelineFilter {
+			// A swipe can finish after a filter change or unstar. Reject stale pages
+			// before selectArticle can mark the wrong story as read.
+			if finished, completed, let target = currentWebViewController?.article,
+			   coordinator.isChangingTimelineFilter || (filter == .starred && !target.status.starred) ||
+			   (target != coordinator.prevArticle && target != coordinator.nextArticle) {
+				if let previous = previousViewControllers.first as? WebViewController {
+					resetPages(around: previous)
+				}
+				return
+			}
+			if refreshPages, let controller = currentWebViewController {
+				resetPages(around: controller)
+			}
+		}
 
 		guard finished, completed else { return }
 		guard let article = currentWebViewController?.article else { return }

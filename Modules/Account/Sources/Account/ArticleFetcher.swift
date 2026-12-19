@@ -17,7 +17,15 @@ import ArticlesDatabase
 	func fetchUnreadArticlesAsync() async -> Set<Article>
 }
 
-extension Feed: ArticleFetcher {
+@MainActor public protocol StarredArticleFetcher: ArticleFetcher {
+	func fetchStarredArticlesAsync() async -> Set<Article>
+}
+
+extension Feed: StarredArticleFetcher {
+
+	public func fetchStarredArticlesAsync() async -> Set<Article> {
+		await account?.database.fetchedStarredArticlesAsync(feedIDs: [feedID]) ?? []
+	}
 
 	public func fetchArticles() -> Set<Article> {
 		account?.fetchArticles(.feed(self)) ?? Set<Article>()
@@ -46,7 +54,11 @@ extension Feed: ArticleFetcher {
 	}
 }
 
-extension Folder: ArticleFetcher {
+extension Folder: StarredArticleFetcher {
+
+	public func fetchStarredArticlesAsync() async -> Set<Article> {
+		await account?.database.fetchedStarredArticlesAsync(feedIDs: flattenedFeeds().feedIDs()) ?? []
+	}
 
 	public func fetchArticles() -> Set<Article> {
 		guard let account else {

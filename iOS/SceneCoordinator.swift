@@ -82,6 +82,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	private var lastExpandedContainers = Set<ContainerIdentifier>()
 
 	private let hidingReadArticlesState = HidingReadArticlesState()
+	private(set) var isChangingTimelineFilter = false
 
 	private(set) var preSearchTimelineFeed: SidebarItem?
 	private var lastSearchString = ""
@@ -143,6 +144,11 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	var isReadFeedsFiltered: Bool {
 		return treeControllerDelegate.isReadFiltered
+	}
+
+	var timelineFilter: TimelineFilter? {
+		guard let sidebarItemID = timelineFeed?.sidebarItemID else { return nil }
+		return hidingReadArticlesState.timelineFilter(for: sidebarItemID)
 	}
 
 	var isReadArticlesFiltered: Bool {
@@ -570,6 +576,14 @@ struct SidebarItemNode: Hashable, Sendable {
 	@objc func statusesDidChange(_ note: Notification) {
 		updateUnreadCount()
 
+		// A scoped refetch handles star, unstar, and undo without closing an excluded reader.
+		if timelineFilter == .starred, let account = note.object as? Account,
+		   account.accountID == timelineFeed?.account?.accountID,
+		   let key = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, key == .starred {
+			queueFetchAndMergeArticles()
+			return
+		}
+
 		if isTimelineStarredFeed, let account = note.object as? Account, let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String>, let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key, statusKey == .starred, let starred = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool {
 			if starred {
 				queueFetchAndMergeArticles()
@@ -596,6 +610,11 @@ struct SidebarItemNode: Hashable, Sendable {
 	@objc func displayNameDidChange(_ note: Notification) {
 		Self.logger.debug("SceneCoordinator: displayNameDidChange")
 
+		if let folder = note.object as? Folder, folder === ((preSearchTimelineFeed ?? timelineFeed) as? Folder) {
+			hidingReadArticlesState.selectedFolderDidChangeName(folder)
+			// Filter menu actions capture the source ID, which changed with the folder name.
+			mainTimelineViewController?.updateUI()
+		}
 		if let sidebarItem = note.object as? SidebarItem {
 			reconfigureSidebarItem(sidebarItem)
 		}
@@ -1031,8 +1050,24 @@ struct SidebarItemNode: Hashable, Sendable {
 		return hidingReadArticlesState.canToggleHidingReadArticles(for: sidebarItemID)
 	}
 
+	func setTimelineFilter(_ filter: TimelineFilter) {
+		guard let sidebarItemID = timelineFeed?.sidebarItemID, let oldFilter = timelineFilter, oldFilter != filter else {
+			return
+		}
+		mainTimelineViewController?.prepareForFilterChange(from: oldFilter, to: filter)
+		pendingRestoration = nil
+		hidingReadArticlesState.setTimelineFilter(filter, for: sidebarItemID)
+		isChangingTimelineFilter = true
+		mainTimelineViewController?.updateUI()
+		refreshTimeline(resetScroll: false)
+	}
+
 	func toggleReadArticlesFilter() {
-		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
+		guard let sidebarItemID = timelineFeed?.sidebarItemID, shouldShowFilterButton() else {
+			return
+		}
+		if let timelineFilter {
+			setTimelineFilter(timelineFilter == .unread ? .all : .unread)
 			return
 		}
 		hidingReadArticlesState.toggleHidingReadArticles(for: sidebarItemID)
@@ -1070,8 +1105,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func unreadCountFor(_ node: Node) -> Int {
-		// The coordinator supplies the unread count for the currently selected feed
-		if node.representedObject === timelineFeed as AnyObject {
+		// A scoped Starred count belongs to the timeline, not the whole feed in the sidebar.
+		if timelineFilter != .starred, node.representedObject === timelineFeed as AnyObject {
 			return timelineUnreadCount
 		}
 		if let unreadCountProvider = node.representedObject as? UnreadCountProvider {
@@ -1082,11 +1117,13 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func refreshTimeline(resetScroll: Bool) {
-		// Decided once, so a layout change during the fetch can’t split the decision.
-		let keepsCurrentArticle = keepsCurrentArticleInTimeline
+		// Feed and folder filters leave the reader open, even when its row is excluded.
+		// Smart feeds keep their existing layout-dependent selection behavior.
+		let scoped = timelineFilter != nil
+		let keepsCurrentArticle = !scoped && keepsCurrentArticleInTimeline
 		fetchAndReplaceArticlesAsync(animated: true, emptyFirst: false, keepingCurrentArticle: keepsCurrentArticle) {
 			self.mainTimelineViewController?.reinitializeArticles(resetScroll: resetScroll)
-			if !keepsCurrentArticle, self.currentArticle != nil, !self.articles.contains(where: self.isCurrentArticle) {
+			if !scoped, !keepsCurrentArticle, self.currentArticle != nil, !self.articles.contains(where: self.isCurrentArticle) {
 				self.selectArticle(nil, changingColumns: false)
 			}
 		}
@@ -1203,7 +1240,14 @@ struct SidebarItemNode: Hashable, Sendable {
 			self.pendingRestoration = nil
 			AppDefaults.selectedArticle = nil
 		}
-		guard tappedFeed as AnyObject? !== timelineFeed as AnyObject? else {
+		// Search dismissal finishes asynchronously. A sidebar selection (including
+		// Next Unread) supersedes it, so don't let it restore the old feed later.
+		let leavingSearch = isSearching
+		if leavingSearch {
+			clearSearchState()
+			mainTimelineViewController?.hideSearch()
+		}
+		guard leavingSearch || tappedFeed as AnyObject? !== timelineFeed as AnyObject? else {
 			// Same feed — just make sure the timeline is showing.
 			if indexPath != nil {
 				rootSplitViewController.showColumn(.supplementary)
@@ -1212,6 +1256,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 
+		hidingReadArticlesState.resetTemporaryFilter()
 		currentFeedIndexPath = indexPath
 		// A refresh or suspension can supersede the fetch before its completion runs.
 		AppDefaults.selectedSidebarItem = tappedFeed?.sidebarItemID
@@ -1365,23 +1410,35 @@ struct SidebarItemNode: Hashable, Sendable {
 		selectArticle(nil)
 	}
 
-	func endSearching() {
-		// Cleared first, so the restored timeline’s footer sees that searching has ended.
+	private func clearSearchState() {
 		isSearching = false
-		if let oldTimelineFeed = preSearchTimelineFeed {
-			emptyTheTimeline()
-			timelineFeed = oldTimelineFeed
-			mainTimelineViewController?.reinitializeArticles(resetScroll: true)
-			replaceArticles(with: savedSearchArticles!, animated: true)
-		} else {
-			setTimelineFeed(nil, animated: true)
-		}
-
 		lastSearchString = ""
 		lastSearchScope = nil
 		preSearchTimelineFeed = nil
 		savedSearchArticleIDs = nil
 		savedSearchArticles = nil
+	}
+
+	func endSearching() {
+		guard isSearching else { return }
+		let oldTimelineFeed = preSearchTimelineFeed
+		let savedArticles = savedSearchArticles
+		clearSearchState()
+		if let oldTimelineFeed, let savedArticles {
+			cancelPendingAsyncFetches()
+			emptyTheTimeline()
+			timelineFeed = oldTimelineFeed
+			if timelineFilter == .starred {
+				// The user may have changed stars while searching.
+				refreshTimeline(resetScroll: true)
+			} else {
+				mainTimelineViewController?.reinitializeArticles(resetScroll: true)
+				replaceArticles(with: savedArticles, animated: true)
+			}
+		} else {
+			setTimelineFeed(nil, animated: true)
+		}
+
 		selectArticle(nil)
 		mainTimelineViewController?.focus()
 	}
@@ -2291,6 +2348,7 @@ private extension SceneCoordinator {
 	}
 
 	func setTimelineFeed(_ sidebarItem: SidebarItem?, animated: Bool, completion: (() -> Void)? = nil) {
+		isChangingTimelineFilter = false
 		timelineFeed = sidebarItem
 
 		fetchAndReplaceArticlesAsync(animated: animated) {
@@ -2662,6 +2720,13 @@ private extension SceneCoordinator {
 			return
 		}
 
+		// A refresh can supersede a filter change. Never merge in rows from its old
+		// snapshot, or unstarred articles that no longer belong in a Starred list.
+		if isChangingTimelineFilter || timelineFilter == .starred {
+			fetchAndReplaceArticlesAsync(animated: animated, emptyFirst: false) { completion?() }
+			return
+		}
+
 		var fetchers: [Any] = [timelineFeed]
 		fetchers += additionalFetchers as [Any]
 		fetchUnsortedArticlesAsync(for: fetchers) { [weak self] (unsortedArticles) in
@@ -2714,7 +2779,13 @@ private extension SceneCoordinator {
 		}
 
 		fetchUnsortedArticlesAsync(for: fetchers) { [weak self] (articles) in
-			self?.replaceArticles(with: articles, animated: animated)
+			guard let self else { return }
+			let filterChanged = self.isChangingTimelineFilter
+			self.isChangingTimelineFilter = false
+			self.replaceArticles(with: articles, animated: animated)
+			if filterChanged || self.timelineFilter == .starred, self.articleViewController?.isViewLoaded == true {
+				self.articleViewController?.timelineFilterDidRefresh()
+			}
 			completion()
 		}
 
@@ -2733,12 +2804,19 @@ private extension SceneCoordinator {
 		   let account = AccountManager.shared.existingAccount(accountID: specifier.accountID) {
 			fetchers.append(SingleArticleFetcher(account: account, articleID: specifier.articleID))
 		}
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil) { [weak self] (articles, operation) in
+		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers, findsThumbnailURLs: AppDefaults.timelineThumbnailsDisplay.thumbnailMode != nil, starredOnly: timelineFilter == .starred) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
 			}
-			completion(articles)
+			// “Here” searches by article ID across accounts. Keep results in the source
+			// account even when another subscription has the same article ID.
+			if strongSelf.isSearching, strongSelf.timelineFeed is SmartFeed, strongSelf.lastSearchScope == .timeline,
+			   let sourceAccount = strongSelf.preSearchTimelineFeed?.account {
+				completion(articles.filter { $0.accountID == sourceAccount.accountID })
+			} else {
+				completion(articles)
+			}
 			strongSelf.restoreSelectedArticleIfNeeded()
 		}
 

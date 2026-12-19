@@ -167,6 +167,9 @@
         }
       }
     },
+    "All" : {
+      "comment" : "Timeline filter for all articles in the current feed or folder"
+    },
     "All Articles" : {
       "comment" : "All Articles"
     },

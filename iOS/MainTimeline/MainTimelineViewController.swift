@@ -16,6 +16,24 @@ import Account
 import Articles
 import Images
 
+private extension TimelineFilter {
+	var menuTitle: String {
+		switch self {
+		case .all: NSLocalizedString("All", comment: "Timeline filter for all articles in the current feed or folder")
+		case .unread: NSLocalizedString("Unread", comment: "Unread")
+		case .starred: NSLocalizedString("Starred", comment: "Starred")
+		}
+	}
+
+	@MainActor var menuImage: UIImage {
+		switch self {
+		case .all: Assets.Images.filter
+		case .unread: Assets.Images.circleClosed
+		case .starred: Assets.Images.starClosed
+		}
+	}
+}
+
 final class MainTimelineViewController: UIViewController, UndoableCommandRunner {
 
 	// MARK: Private Variables
@@ -44,6 +62,16 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 	private var swipedArticleID: String?
 	private lazy var feedTapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(showFeedInspector(_:)))
 	private lazy var filterButton = UIBarButtonItem(image: Assets.Images.filter, style: .plain, target: nil, action: nil)
+	private struct FilterKey: Hashable {
+		let source: SidebarItemIdentifier
+		let filter: TimelineFilter
+	}
+	private struct FilterPosition {
+		let article: ArticleIdentityKey
+		let distanceFromTop: CGFloat
+	}
+	private var filterPositions = [FilterKey: FilterPosition]()
+	private var pendingFilter: FilterKey?
 	private lazy var nextUnreadButton = UIBarButtonItem(image: Assets.Images.nextUnread, style: .plain, target: self, action: #selector(nextUnread(_:)))
 	private let refreshProgressView = RefreshProgressView(frame: .zero)
 	private lazy var refreshBarItem = UIBarButtonItem(customView: refreshProgressView)
@@ -601,7 +629,7 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 	}
 
 	func scrollViewDidScroll(_ scrollView: UIScrollView) {
-		guard markReadBehavior == .selectionAndScrolledPast else {
+		guard markReadBehavior == .selectionAndScrolledPast, pendingFilter == nil else {
 			return
 		}
 		if scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating {
@@ -807,22 +835,27 @@ extension MainTimelineViewController {
 		updateVisibleCellConfigurations()
 	}
 
+	private func visibleArticlePosition(preferSelected: Bool) -> (article: Article, distanceFromTop: CGFloat)? {
+		guard isViewLoaded, let collectionView, let dataSource else {
+			return nil
+		}
+		let visibleBounds = collectionView.bounds.inset(by: collectionView.adjustedContentInset)
+		let selected = preferSelected ? (collectionView.indexPathsForSelectedItems ?? []) : []
+		let indexPaths = selected + collectionView.indexPathsForVisibleItems.sorted()
+		guard let indexPath = indexPaths.first(where: { collectionView.layoutAttributesForItem(at: $0)?.frame.intersects(visibleBounds) == true }),
+			  let article = dataSource.itemIdentifier(for: indexPath),
+			  let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else {
+			return nil
+		}
+		return (article, frame.minY - visibleBounds.minY)
+	}
+
 	/// Showing or hiding the sidebar changes the timeline’s leading inset, so the list layout
 	/// goes back to estimated heights for rows that aren’t on screen. The content offset stays
 	/// the same, so a long timeline jumps. Keep the selected row, or else the top visible row,
 	/// where it was.
 	func preserveScrollPosition(alongside transitionCoordinator: UIViewControllerTransitionCoordinator?) {
-		guard isViewLoaded, let collectionView, let dataSource else {
-			return
-		}
-		let visibleBounds = collectionView.bounds.inset(by: collectionView.adjustedContentInset)
-		let indexPaths = (collectionView.indexPathsForSelectedItems ?? []) + collectionView.indexPathsForVisibleItems.sorted()
-		guard let indexPath = indexPaths.first(where: { collectionView.layoutAttributesForItem(at: $0)?.frame.intersects(visibleBounds) == true }),
-			  let article = dataSource.itemIdentifier(for: indexPath),
-			  let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else {
-			return
-		}
-		let distanceFromTop = frame.minY - visibleBounds.minY
+		guard let (article, distanceFromTop) = visibleArticlePosition(preferSelected: true) else { return }
 		if let transitionCoordinator {
 			transitionCoordinator.animate(alongsideTransition: { [weak self] _ in
 				self?.scrollArticle(article, toDistanceFromTop: distanceFromTop)
@@ -847,6 +880,36 @@ extension MainTimelineViewController {
 		let insets = collectionView.adjustedContentInset
 		let maxOffsetY = max(-insets.top, collectionView.contentSize.height + insets.bottom - collectionView.bounds.height)
 		collectionView.contentOffset.y = min(max(frame.minY - distanceFromTop - insets.top, -insets.top), maxOffsetY)
+	}
+
+	func prepareForFilterChange(from oldFilter: TimelineFilter, to newFilter: TimelineFilter) {
+		guard isViewLoaded, let collectionView, let source = timelineFeed?.sidebarItemID else { return }
+		// During a second quick switch the rows still belong to the last completed filter.
+		if pendingFilter == nil {
+			let key = FilterKey(source: source, filter: oldFilter)
+			filterPositions[key] = visibleArticlePosition(preferSelected: false).map {
+				FilterPosition(article: ArticleIdentityKey($0.article), distanceFromTop: $0.distanceFromTop)
+			}
+		}
+		pendingFilter = FilterKey(source: source, filter: newFilter)
+		collectionView.stopScrollingAndZooming()
+	}
+
+	private func restoreFilterPosition(_ key: FilterKey) {
+		guard pendingFilter == key, coordinator?.isChangingTimelineFilter == false,
+			  timelineFeed?.sidebarItemID == key.source, coordinator?.timelineFilter == key.filter,
+			  let collectionView, let dataSource else { return }
+		// The reader can remain open even when its article isn't part of this filter.
+		collectionView.selectItem(at: nil, animated: false, scrollPosition: [])
+		collectionView.layoutIfNeeded()
+		if let position = filterPositions[key],
+		   let article = dataSource.snapshot().itemIdentifiers.first(where: { ArticleIdentityKey($0) == position.article }) {
+			scrollArticle(article, toDistanceFromTop: position.distanceFromTop)
+		} else {
+			collectionView.contentOffset.y = -collectionView.adjustedContentInset.top
+		}
+		collectionView.layoutIfNeeded()
+		pendingFilter = nil
 	}
 }
 
@@ -1114,7 +1177,6 @@ private extension MainTimelineViewController {
 
     func resetUI(resetScroll: Bool) {
 		navigationItem.rightBarButtonItem = filterButton
-        updateFilterMenu()
 
 		collectionView?.selectItem(at: nil, animated: false, scrollPosition: .top)
 
@@ -1138,18 +1200,35 @@ private extension MainTimelineViewController {
         setToolbarItems([], animated: false)
     }
 
-    private func updateFilterMenu() {
-        let search = UIAction(title: NSLocalizedString("Search Articles", comment: "Search Articles"), image: UIImage(systemName: "magnifyingglass")) { [weak self] _ in
-            self?.showTimelineSearch()
-        }
-        let unread = UIAction(title: NSLocalizedString("Show Only Unread", comment: "Timeline filter"), image: Assets.Images.filter, attributes: (coordinator?.shouldShowFilterButton() ?? false) ? [] : .disabled, state: isReadArticlesFiltered ? .on : .off) { [weak self] _ in
-            self?.coordinator?.toggleReadArticlesFilter()
-            self?.updateFilterMenu()
-        }
-        filterButton.menu = UIMenu(children: [search, unread])
-        filterButton.accLabelText = NSLocalizedString("Search and Filter Articles", comment: "Timeline menu")
-        filterButton.tintColor = isReadArticlesFiltered ? Assets.Colors.primaryAccent : .label
-    }
+	private func updateFilterMenu() {
+		let search = UIAction(title: NSLocalizedString("Search Articles", comment: "Search Articles"), image: UIImage(systemName: "magnifyingglass"), attributes: coordinator?.isChangingTimelineFilter == true ? .disabled : []) { [weak self] _ in
+			self?.showTimelineSearch()
+		}
+		filterButton.accLabelText = NSLocalizedString("Search and Filter Articles", comment: "Timeline menu")
+		if let active = coordinator?.timelineFilter, let source = timelineFeed?.sidebarItemID {
+			let choices = [TimelineFilter.all, .unread, .starred].map { filter in
+				UIAction(title: filter.menuTitle, image: filter.menuImage, state: active == filter ? .on : .off) { [weak self] _ in
+					guard let self, self.timelineFeed?.sidebarItemID == source else { return }
+					self.coordinator?.setTimelineFilter(filter)
+				}
+			}
+			filterButton.menu = UIMenu(children: [search] + choices)
+			filterButton.image = active == .starred ? Assets.Images.starClosed : Assets.Images.filter
+			filterButton.accessibilityValue = active.menuTitle
+			filterButton.tintColor = active == .all ? .label : Assets.Colors.primaryAccent
+			return
+		}
+
+		// Smart feeds keep their own unread toggle, including All Unread's disabled state.
+		let unread = UIAction(title: NSLocalizedString("Show Only Unread", comment: "Timeline filter"), image: Assets.Images.filter, attributes: (coordinator?.shouldShowFilterButton() ?? false) ? [] : .disabled, state: isReadArticlesFiltered ? .on : .off) { [weak self] _ in
+			self?.coordinator?.toggleReadArticlesFilter()
+			self?.updateFilterMenu()
+		}
+		filterButton.menu = UIMenu(children: [search, unread])
+		filterButton.image = Assets.Images.filter
+		filterButton.accessibilityValue = nil
+		filterButton.tintColor = isReadArticlesFiltered ? Assets.Colors.primaryAccent : .label
+	}
 
     private func showTimelineSearch() {
         navigationItem.searchController = searchController
@@ -1167,7 +1246,15 @@ private extension MainTimelineViewController {
 		snapshot.appendSections([0])
 		snapshot.appendItems(articles ?? ArticleArray(), toSection: 0)
 
-		dataSource.apply(snapshot, animatingDifferences: animated) { [weak self] in
+		if let pendingFilter, pendingFilter.source != timelineFeed?.sidebarItemID || pendingFilter.filter != coordinator?.timelineFilter {
+			self.pendingFilter = nil
+		}
+		// Status updates can reload the old rows before the filtered fetch has finished.
+		let filterToRestore = coordinator?.isChangingTimelineFilter == true ? nil : pendingFilter
+		dataSource.apply(snapshot, animatingDifferences: animated && filterToRestore == nil) { [weak self] in
+			if let filterToRestore {
+				self?.restoreFilterPosition(filterToRestore)
+			}
 			self?.restoreSelectionIfNecessary(adjustScroll: false)
 			self?.noteRowsScrolledPast()
 			completion?()
