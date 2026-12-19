@@ -47,7 +47,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 			return nil
 		}
 
-		return keyboardManager.keyCommands
+		return keyboardManager.keyCommands(for: splitViewController)
 	}
 
 	override var canBecomeFirstResponder: Bool {

@@ -121,7 +121,7 @@ final class ArticleViewController: UIViewController {
 
 	private let keyboardManager = KeyboardManager(type: .detail)
 	override var keyCommands: [UIKeyCommand]? {
-		return keyboardManager.keyCommands
+		return keyboardManager.keyCommands(for: splitViewController)
 	}
 	override var canBecomeFirstResponder: Bool {
 		true
@@ -201,9 +201,7 @@ final class ArticleViewController: UIViewController {
 		pageViewController.delegate = self
 		updatePageViewControllerDataSource()
 
-		// This code is to disallow paging if we scroll from the left edge.  If this code is removed
-		// PoppableGestureRecognizerDelegate will allow us to both navigate back and page back at the
-		// same time. That is really weird when it happens.
+		// Reserve the navigation edge so revealing a column or going back can't also page the article.
 		let panGestureRecognizer = UIPanGestureRecognizer()
 		panGestureRecognizer.delegate = self
 		pageViewController.scrollViewInsidePageControl?.addGestureRecognizer(panGestureRecognizer)
@@ -591,13 +589,15 @@ extension ArticleViewController: UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-		// Paging is the only thing to hold back near the left edge. Refusing every other
-		// recognizer there also blocked the split view's reveal gesture, so an edge swipe
-		// did nothing over the article while it still worked alongside the toolbars.
-		guard otherGestureRecognizer === pageViewController.scrollViewInsidePageControl?.panGestureRecognizer else {
+		// Block only paging. The split view's own reveal gesture must still be allowed.
+		guard otherGestureRecognizer === pageViewController.scrollViewInsidePageControl?.panGestureRecognizer,
+			  let window = gestureRecognizer.view?.window else {
 			return true
 		}
-		return gestureRecognizer.location(in: nil).x > 40
+		let x = gestureRecognizer.location(in: window).x
+		let fromRight = splitViewController?.navigationEdgeIsOnRight == true
+		let distance = fromRight ? window.bounds.maxX - x : x - window.bounds.minX
+		return distance > 40
     }
 
 }

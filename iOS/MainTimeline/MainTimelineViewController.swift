@@ -158,7 +158,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		// the WKWebViews built in hardware keyboard shortcuts, specifically the up and down arrow keys.
 		guard let current = UIResponder.currentFirstResponder, !(current is ArticleWebView) else { return nil }
 
-		return keyboardManager.keyCommands
+		return keyboardManager.keyCommands(for: splitViewController)
 	}
 	override var canBecomeFirstResponder: Bool {
 		true

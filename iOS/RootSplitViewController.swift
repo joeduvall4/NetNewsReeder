@@ -9,9 +9,27 @@
 import UIKit
 import Account
 
+extension UISplitViewController {
+	/// In a collapsed navigation stack, Back always uses the leading edge.
+	var navigationEdgeIsOnRight: Bool {
+		let isRTL = traitCollection.layoutDirection == .rightToLeft
+		return isCollapsed || primaryEdge == .leading ? isRTL : !isRTL
+	}
+}
+
 final class RootSplitViewController: UISplitViewController {
 
 	var coordinator: SceneCoordinator!
+
+	func updateTimelinePosition() {
+		// UIKit places the feed list and timeline together. Keep their column roles
+		// so collapsing the split still pushes feeds, timeline, then article.
+		let isRTL = traitCollection.layoutDirection == .rightToLeft
+		let edge: PrimaryEdge = AppDefaults.timelineOnRight == isRTL ? .leading : .trailing
+		if primaryEdge != edge {
+			primaryEdge = edge
+		}
+	}
 
 	/// True during rotation, window resizes, and background snapshots, when UIKit changes the display mode on its own.
 	/// Also true when the view’s size differs from its last layout, which covers resizes that skip `viewWillTransition`.
@@ -105,6 +123,16 @@ final class RootSplitViewController: UISplitViewController {
 	override func viewDidLayoutSubviews() {
 		super.viewDidLayoutSubviews()
 		lastLayoutSize = view.bounds.size
+		if #available(iOS 27.1, *), let nav = viewController(for: .supplementary)?.navigationController {
+			// Duo can place the navigation bar inside the top safe area beside the clock.
+			// A small positive inset keeps the narrow timeline's title and filter below it.
+			let needsRoom = usesPortraitTimelineWidth && navigationEdgeIsOnRight &&
+				view.safeAreaInsets.top > nav.navigationBar.bounds.height
+			let inset: CGFloat = needsRoom ? 1 : 0
+			if nav.additionalSafeAreaInsets.top != inset {
+				nav.additionalSafeAreaInsets.top = inset
+			}
+		}
 	}
 
 	override func viewWillTransition(to size: CGSize, with transitionCoordinator: UIViewControllerTransitionCoordinator) {

@@ -48,6 +48,7 @@ final class TimelineSettingsViewController: UICollectionViewController {
 		case textSize
 		case feedNameAndDateAboveTitle
         case unreadDots
+		case timelineOnRight
         case minimumWidth
         case textSpacing
         case previewLines
@@ -369,6 +370,10 @@ private extension TimelineSettingsViewController {
         case .unreadDots:
             content.text = NSLocalizedString("Show Unread Dots", comment: "Timeline unread indicators")
             configureSwitch(cell, isOn: AppDefaults.timelineShowsUnreadDots) { AppDefaults.timelineShowsUnreadDots = $0 }
+		case .timelineOnRight:
+			content.text = NSLocalizedString("Timeline on Right", comment: "Timeline position setting")
+			content.secondaryText = NSLocalizedString("Place the timeline to the right of the article in split view.", comment: "Explains the Timeline on Right setting")
+			configureSwitch(cell, isOn: AppDefaults.timelineOnRight) { AppDefaults.timelineOnRight = $0 }
         case .minimumWidth:
             let title = NSLocalizedString("Minimum Timeline Width", comment: "Timeline layout setting")
             content.text = title

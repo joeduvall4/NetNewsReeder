@@ -6,6 +6,27 @@ import WebKit
 
 @MainActor @Suite(.serialized) struct ReadingRestorationTests {
 
+	@Test func movingTimelinePreservesColumnsAndReadingSession() throws {
+		let saved = AppDefaults.timelineOnRight
+		defer { AppDefaults.timelineOnRight = saved }
+
+		AppDefaults.timelineOnRight = true
+		let root = try makeRoot()
+		defer { root.coordinator = nil }
+		let timeline = try #require(root.viewController(for: .supplementary) as? MainTimelineViewController)
+		let reader = try #require(root.viewController(for: .secondary) as? ArticleViewController)
+		let isRTL = root.traitCollection.layoutDirection == .rightToLeft
+		#expect(root.primaryEdge == (isRTL ? .leading : .trailing))
+
+		let width = root.preferredSupplementaryColumnWidth
+		AppDefaults.timelineOnRight = false
+		root.updateTimelinePosition()
+		#expect(root.primaryEdge == (isRTL ? .trailing : .leading))
+		#expect(root.viewController(for: .supplementary) === timeline)
+		#expect(root.viewController(for: .secondary) === reader)
+		#expect(root.preferredSupplementaryColumnWidth == width)
+	}
+
 	@Test func onlyNavigationActivitiesOverrideTheSavedSelection() {
 		let restore = NSUserActivity(activityType: ActivityType.restoration.rawValue)
 		let add = NSUserActivity(activityType: ActivityType.addFeedIntent.rawValue)

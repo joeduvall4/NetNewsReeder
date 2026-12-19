@@ -352,6 +352,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	init(rootSplitViewController: RootSplitViewController) {
 		self.rootSplitViewController = rootSplitViewController
+		rootSplitViewController.updateTimelinePosition()
 		self.rootSplitViewController.minimumPrimaryColumnWidth = SceneCoordinator.minimumSidebarWidth
 		self.rootSplitViewController.maximumPrimaryColumnWidth = SceneCoordinator.maximumSidebarWidth
 		self.rootSplitViewController.minimumSupplementaryColumnWidth = SceneCoordinator.minimumTimelineWidth
@@ -673,7 +674,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func userDefaultsDidChange() {
-        rootSplitViewController.view.setNeedsLayout()
+		rootSplitViewController.updateTimelinePosition()
+		rootSplitViewController.view.setNeedsLayout()
 		sortDirection = AppDefaults.timelineSortDirection
 		groupByFeed = AppDefaults.timelineGroupByFeed
 	}

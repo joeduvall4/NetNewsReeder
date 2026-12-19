@@ -18,9 +18,20 @@ enum KeyboardType: String, Sendable {
 @MainActor final class KeyboardManager {
 
 	private(set) var _keyCommands: [UIKeyCommand]
-	var keyCommands: [UIKeyCommand] {
+	// Reverse only the plain arrows that move between columns. Keep disclosure,
+	// article actions and Tab independent of the column arrangement.
+	private lazy var rightHandKeyCommands = _keyCommands.map { command in
+		guard let action = command.action, command.modifierFlags.isEmpty,
+			  command.input == UIKeyCommand.inputLeftArrow || command.input == UIKeyCommand.inputRightArrow else {
+			return command
+		}
+		let input = command.input == UIKeyCommand.inputLeftArrow ? UIKeyCommand.inputRightArrow : UIKeyCommand.inputLeftArrow
+		return Self.createKeyCommand(title: command.title, action: NSStringFromSelector(action), input: input, modifiers: [])
+	}
+
+	func keyCommands(for splitViewController: UISplitViewController?) -> [UIKeyCommand] {
 		guard !UIResponder.isFirstResponderTextField else { return [UIKeyCommand]() }
-		return _keyCommands
+		return splitViewController?.navigationEdgeIsOnRight == true ? rightHandKeyCommands : _keyCommands
 	}
 
 	init(type: KeyboardType) {

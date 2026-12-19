@@ -1141,6 +1141,9 @@
     "Place icons beside the feed name when unread dots are off." : {
       "comment" : "Explains the Compact Favicons setting"
     },
+    "Place the timeline to the right of the article in split view." : {
+      "comment" : "Explains the Timeline on Right setting"
+    },
     "Preview" : {
       "comment" : "Preview"
     },
@@ -1566,6 +1569,9 @@
     },
     "Timeline" : {
       "comment" : "Timeline"
+    },
+    "Timeline on Right" : {
+      "comment" : "Timeline position setting"
     },
     "Timeline Separator" : {
       "comment" : "Toolbar item"

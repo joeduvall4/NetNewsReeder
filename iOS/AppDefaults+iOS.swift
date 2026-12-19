@@ -33,6 +33,7 @@ extension AppDefaults.Key {
 	static let selectedArticle = "selectedArticle"
 	static let splitViewPreferredDisplayMode = "splitViewPreferredDisplayMode"
 	static let timelineWidth = "timelineWidth"
+	static let timelineOnRight = "timelineOnRight"
 	static let timelineCompactFavicons = "timelineCompactFavicons"
 	static let sidebarWidth = "sidebarWidth"
 	static let didMigrateAppGroupDefaults = "didMigrateAppGroupDefaults"
@@ -186,6 +187,11 @@ extension AppDefaults {
 			UserDefaults.standard.set(newValue, forKey: Key.timelineCompactFavicons)
 			NotificationCenter.default.post(name: .timelineCompactLayoutDidChange, object: nil)
 		}
+	}
+
+	static var timelineOnRight: Bool {
+		get { UserDefaults.standard.bool(forKey: Key.timelineOnRight) }
+		set { UserDefaults.standard.set(newValue, forKey: Key.timelineOnRight) }
 	}
 
 	static var timelineWidth: Int? {
@@ -342,6 +348,7 @@ extension AppDefaults {
 		let platformDefaults: [String: Any] = [
 			Key.refreshClearsReadArticles: false,
 			Key.timelineNumberOfLines: 2,
+			Key.timelineOnRight: true,
             Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.small.rawValue,
 			Key.timelineIconDimension: IconSize.small.rawValue,
 			Key.articleFullscreenAvailable: false,
